@@ -47,6 +47,8 @@ jobs:
         working-directory: src
         run: |
           sed -i '' 's/v.hasPrefix("26.")/v.hasPrefix("disabled")/' ../kit/swift/Home.swift
+          # PR 357 uses this name without defining it.
+          printf '#ifndef RENDERER_NAME_MOBILEGL\n#define RENDERER_NAME_MOBILEGL "libMobileGL.dylib"\n#endif\n' | cat - Natives/sdl3_hook.m > hook.tmp && mv hook.tmp Natives/sdl3_hook.m
           python3 ../kit/patch.py
           python3 ../kit/ely.py
           python3 ../kit/m3e.py
