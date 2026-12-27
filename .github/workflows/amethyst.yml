@@ -12,8 +12,8 @@ jobs:
       - uses: actions/checkout@v5
         with:
           repository: AngelAuraMC/Amethyst-iOS
-          # Upstream PR #357 (SDL3), still unmerged.
-          ref: refs/pull/357/head
+          # Upstream PR #357 (SDL3), still unmerged, pinned to the tested commit.
+          ref: f1ea923279344b92e4206c4fa4650b42615f1c5c
           submodules: recursive
           path: src
 
@@ -55,6 +55,8 @@ jobs:
           sed -i '' 's/v.hasPrefix("26.")/v.hasPrefix("disabled")/' ../kit/swift/Home.swift
           # PR 357 uses this name without defining it.
           printf '#ifndef RENDERER_NAME_MOBILEGL\n#define RENDERER_NAME_MOBILEGL "libMobileGL.dylib"\n#endif\n' | cat - Natives/sdl3_hook.m > hook.tmp && mv hook.tmp Natives/sdl3_hook.m
+          # PR 357 declares and sets AMControllerPassthrough but never defines it.
+          printf '\nvolatile bool AMControllerPassthrough = false;\n' >> Natives/sdl3_hook.m
           python3 ../kit/patch.py
           python3 ../kit/ely.py
           python3 ../kit/m3e.py
