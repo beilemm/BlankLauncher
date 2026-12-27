@@ -45,7 +45,7 @@ print('blank renderer + theme patched')
 
 # User renderers: drop librender_*.dylib into <app folder>/renderers with the Files app.
 sub('Natives/LauncherPreferences.m', 'return [all filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"self BEGINSWITH \'librender_\'"]] ?: @[];',
-    '''NSString *user = [NSString stringWithFormat:@"%s/renderers", getenv("AME_HOME")];
+    '''NSString *user = [NSString stringWithFormat:@"%s/renderers", (getenv("POJAV_HOME") ?: getenv("AME_HOME"))];
     [NSFileManager.defaultManager createDirectoryAtPath:user withIntermediateDirectories:YES attributes:nil error:nil];
     NSMutableOrderedSet *set = [NSMutableOrderedSet orderedSetWithArray:all ?: @[]];
     [set addObjectsFromArray:[NSFileManager.defaultManager contentsOfDirectoryAtPath:user error:nil] ?: @[]];
@@ -53,7 +53,7 @@ sub('Natives/LauncherPreferences.m', 'return [all filteredArrayUsingPredicate:[N
 sub(E, '''    JNI_LWJGL_changeRenderer(renderer.UTF8String);
     // Preload renderer library
     dlopen([NSString stringWithFormat:@"@rpath/%@", renderer].UTF8String, RTLD_GLOBAL);''',
-'''    NSString *user = [NSString stringWithFormat:@"%s/renderers/%@", getenv("AME_HOME"), renderer];
+'''    NSString *user = [NSString stringWithFormat:@"%s/renderers/%@", (getenv("POJAV_HOME") ?: getenv("AME_HOME")), renderer];
     BOOL isUser = [NSFileManager.defaultManager fileExistsAtPath:user];
     NSString *lib = isUser ? user : [NSString stringWithFormat:@"@rpath/%@", renderer];
     JNI_LWJGL_changeRenderer(isUser ? user.UTF8String : renderer.UTF8String);
@@ -85,8 +85,8 @@ METHODS = r'''static NSString *importExt;
 
 - (void)documentPicker:(UIDocumentPickerViewController *)picker didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
     BOOL dylib = [importExt isEqualToString:@"dylib"];
-    NSString *dir = dylib ? [NSString stringWithFormat:@"%s/renderers", getenv("AME_HOME")]
-        : [NSString stringWithFormat:@"%s/instances/%@/%@/mods", getenv("AME_HOME"),
+    NSString *dir = dylib ? [NSString stringWithFormat:@"%s/renderers", (getenv("POJAV_HOME") ?: getenv("AME_HOME"))]
+        : [NSString stringWithFormat:@"%s/instances/%@/%@/mods", (getenv("POJAV_HOME") ?: getenv("AME_HOME")),
             getPrefObject(@"general.game_directory"), [PLProfiles resolveKeyForCurrentProfile:@"gameDir"]].stringByStandardizingPath;
     NSFileManager *fm = NSFileManager.defaultManager;
     [fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
@@ -113,6 +113,6 @@ import glob
 for f in glob.glob('Natives/resources/en.lproj/Localizable.strings') + glob.glob('Natives/resources/vi.lproj/Localizable.strings'):
     vi = 'vi.lproj' in f
     with open(f, 'a', encoding='utf-8') as out:
-        out.write('\n"preference.title.import_dylib" = "%s";\n' % ('Nhập renderer (.dylib)' if vi else 'Import renderer (.dylib)'))
-        out.write('"preference.title.import_mod" = "%s";\n' % ('Nhập mod (.jar)' if vi else 'Import mods (.jar)'))
+        out.write('\n"preference.title.import_dylib" = "%s";\n' % 'Import renderer (.dylib)')
+        out.write('"preference.title.import_mod" = "%s";\n' % 'Import mods (.jar)')
 print('import buttons patched')
