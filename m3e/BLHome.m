@@ -129,10 +129,6 @@
 
 #pragma mark BLBackend
 
-- (NSArray<NSString *> *)profileNames {
-    return [[PLProfiles.current.profiles allKeys] sortedArrayUsingSelector:@selector(localizedStandardCompare:)];
-}
-
 - (NSString *)accountName { return BaseAuthenticator.current.authData[@"username"]; }
 - (MinecraftResourceDownloadTask *)task { return [self.navigationController valueForKey:@"task"]; }
 - (BOOL)busy { return [self task] != nil; }
