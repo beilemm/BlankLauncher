@@ -58,6 +58,7 @@ jobs:
           # PR 357 declares and sets AMControllerPassthrough but never defines it.
           printf '\nvolatile bool AMControllerPassthrough = false;\n' >> Natives/sdl3_hook.m
           python3 ../kit/patch.py
+          python3 ../kit/plugin_validate.py
           python3 ../kit/ely.py
           python3 ../kit/m3e.py
           xcrun -sdk iphoneos clang -arch arm64 -miphoneos-version-min=14.0 -dynamiclib \
