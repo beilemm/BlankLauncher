@@ -42,3 +42,77 @@ open(E, 'w').write(s)
 sub('Natives/SceneDelegate.m', '[self.window makeKeyAndVisible];',
     'self.window.tintColor = [UIColor colorWithRed:0.56 green:0.45 blue:0.93 alpha:1];\n    [self.window makeKeyAndVisible];')
 print('blank renderer + theme patched')
+
+# User renderers: drop librender_*.dylib into <app folder>/renderers with the Files app.
+sub('Natives/LauncherPreferences.m', 'return [all filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"self BEGINSWITH \'librender_\'"]] ?: @[];',
+    '''NSString *user = [NSString stringWithFormat:@"%s/renderers", getenv("AME_HOME")];
+    [NSFileManager.defaultManager createDirectoryAtPath:user withIntermediateDirectories:YES attributes:nil error:nil];
+    NSMutableOrderedSet *set = [NSMutableOrderedSet orderedSetWithArray:all ?: @[]];
+    [set addObjectsFromArray:[NSFileManager.defaultManager contentsOfDirectoryAtPath:user error:nil] ?: @[]];
+    return [set.array filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"self BEGINSWITH 'librender_' AND self ENDSWITH '.dylib'"]];''')
+sub(E, '''    JNI_LWJGL_changeRenderer(renderer.UTF8String);
+    // Preload renderer library
+    dlopen([NSString stringWithFormat:@"@rpath/%@", renderer].UTF8String, RTLD_GLOBAL);''',
+'''    NSString *user = [NSString stringWithFormat:@"%s/renderers/%@", getenv("AME_HOME"), renderer];
+    BOOL isUser = [NSFileManager.defaultManager fileExistsAtPath:user];
+    NSString *lib = isUser ? user : [NSString stringWithFormat:@"@rpath/%@", renderer];
+    JNI_LWJGL_changeRenderer(isUser ? user.UTF8String : renderer.UTF8String);
+    // Preload renderer library
+    if (!dlopen(lib.UTF8String, RTLD_GLOBAL)) NSLog(@"[Renderer] dlopen failed: %s", dlerror());''')
+print('user renderers patched')
+
+# In-app import buttons for renderer dylibs and mods.
+V = 'Natives/LauncherPreferencesViewController.m'
+sub(V, '#import "utils.h"\n', '#import "utils.h"\n#import "PLProfiles.h"\n')
+items = ''.join(f'''            @{{@"key": @"{k}",
+              @"icon": @"{i}",
+              @"type": self.typeButton,
+              @"enableCondition": whenNotInGame,
+              @"action": ^void(){{ [self pickImport:@"{e}"]; }}
+            }},
+''' for k, i, e in (('import_dylib', 'square.and.arrow.down', 'dylib'), ('import_mod', 'puzzlepiece', 'jar')))
+sub(V, '            @{@"key": @"resolution",', items + '            @{@"key": @"resolution",')
+METHODS = r'''static NSString *importExt;
+
+- (void)pickImport:(NSString *)ext {
+    importExt = ext;
+    UIDocumentPickerViewController *p = [[UIDocumentPickerViewController alloc]
+        initWithDocumentTypes:@[@"public.data"] inMode:UIDocumentPickerModeImport];
+    p.delegate = (id)self;
+    p.allowsMultipleSelection = YES;
+    [self presentViewController:p animated:YES completion:nil];
+}
+
+- (void)documentPicker:(UIDocumentPickerViewController *)picker didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    BOOL dylib = [importExt isEqualToString:@"dylib"];
+    NSString *dir = dylib ? [NSString stringWithFormat:@"%s/renderers", getenv("AME_HOME")]
+        : [NSString stringWithFormat:@"%s/instances/%@/%@/mods", getenv("AME_HOME"),
+            getPrefObject(@"general.game_directory"), [PLProfiles resolveKeyForCurrentProfile:@"gameDir"]].stringByStandardizingPath;
+    NSFileManager *fm = NSFileManager.defaultManager;
+    [fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+    NSUInteger n = 0;
+    for (NSURL *url in urls) {
+        NSString *name = url.lastPathComponent;
+        if (![name.pathExtension.lowercaseString isEqualToString:importExt]) continue;
+        if (dylib && ![name hasPrefix:@"librender_"]) name = [@"librender_" stringByAppendingString:name];
+        NSString *dst = [dir stringByAppendingPathComponent:name];
+        [fm removeItemAtPath:dst error:nil];
+        if ([fm copyItemAtPath:url.path toPath:dst error:nil]) n++;
+    }
+    [(NSMutableArray *)self.rendererKeys setArray:getRendererKeys(NO)];
+    [(NSMutableArray *)self.rendererList setArray:getRendererNames(NO)];
+    showDialog(@"Import", [NSString stringWithFormat:@"%lu .%@ file(s) imported%@", (unsigned long)n, importExt,
+        dylib ? @". Pick it under Renderer and turn on \"Keep attached to StikDebug\"." : @"."]);
+}
+
+@end'''
+s = open(V).read()
+i = s.rindex('@end')
+open(V, 'w').write(s[:i] + METHODS + s[i+4:])
+import glob
+for f in glob.glob('Natives/resources/en.lproj/Localizable.strings') + glob.glob('Natives/resources/vi.lproj/Localizable.strings'):
+    vi = 'vi.lproj' in f
+    with open(f, 'a', encoding='utf-8') as out:
+        out.write('\n"preference.title.import_dylib" = "%s";\n' % ('Nhập renderer (.dylib)' if vi else 'Import renderer (.dylib)'))
+        out.write('"preference.title.import_mod" = "%s";\n' % ('Nhập mod (.jar)' if vi else 'Import mods (.jar)'))
+print('import buttons patched')
