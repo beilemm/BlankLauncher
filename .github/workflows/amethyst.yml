@@ -1,31 +1,64 @@
 name: Build Blank Launcher (Amethyst)
 on: workflow_dispatch
+
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           path: kit
-      - uses: actions/checkout@v4
+
+      - uses: actions/checkout@v5
         with:
           repository: AngelAuraMC/Amethyst-iOS
           submodules: recursive
           path: src
-      - uses: actions/setup-java@v4
+
+      - uses: actions/setup-java@v5
         with:
           distribution: zulu
           java-version: '8'
-      - run: brew install ldid make
-      - name: Patch and build
+
+      - name: Select Xcode (iOS 26 SDK)
+        run: sudo xcode-select -s /Applications/Xcode_26.3.app
+
+      - name: Install tools
+        run: brew install ldid make
+
+      - name: Patch sources
+        working-directory: src
         run: |
-          cd src
           python3 ../kit/patch.py
           xcrun -sdk iphoneos clang -arch arm64 -miphoneos-version-min=14.0 -dynamiclib \
-            -install_name @rpath/librender_blank.dylib ../kit/renderers/blank.c -o Natives/resources/Frameworks/librender_blank.dylib
+            -install_name @rpath/librender_blank.dylib ../kit/renderers/blank.c \
+            -o Natives/resources/Frameworks/librender_blank.dylib
           find ../kit/renderers -name 'librender_*.dylib' -exec cp {} Natives/resources/Frameworks/ \;
-          gmake -j$(sysctl -n hw.ncpu) package PLATFORM=2 BOOTJDK="$JAVA_HOME/bin"
-      - uses: actions/upload-artifact@v4
+
+      # No top-level -j: the first failing target stops the build, so its error is at the end.
+      - name: Build IPA
+        working-directory: src
+        shell: bash
+        run: |
+          gmake package PLATFORM=2 BOOTJDK="$JAVA_HOME/bin" \
+            SDKPATH="$(xcrun --sdk iphoneos --show-sdk-path)" 2>&1 | tee ../build.log
+
+      - name: Show errors
+        if: failure()
+        run: |
+          [ -f build.log ] || exit 0
+          grep -nE 'error:|error generating|\*\*\*|Undefined symbols' build.log | head -50 || true
+          echo '----- last 60 lines -----'
+          tail -n 60 build.log
+
+      - uses: actions/upload-artifact@v6
+        if: failure()
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@v6
         with:
           name: BlankLauncher
           path: src/artifacts/*.ipa
