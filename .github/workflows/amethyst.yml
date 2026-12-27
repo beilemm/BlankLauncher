@@ -28,6 +28,22 @@ jobs:
       - name: Install tools
         run: brew install ldid make
 
+      - uses: actions/checkout@v5
+        with:
+          repository: java-native-access/jna
+          ref: '5.19.1'
+          path: jna
+
+      # Kept in its own folder: overwriting the old libjnidispatch would break older Minecraft.
+      - name: Build JNA 5.19.1 for iOS
+        run: |
+          brew install autoconf automake libtool
+          (cd jna && bash ../kit/jna/build_ios.sh)
+          mkdir -p src/Natives/resources/Frameworks/jna519
+          cp jna/build_ios/libjnidispatch.dylib src/Natives/resources/Frameworks/jna519/
+          echo '--- where the core loads JNA ---'
+          grep -rnI -e jnidispatch -e 'jna.boot' src/Natives src/JavaApp src/Makefile | head -30 || true
+
       - name: Patch sources
         working-directory: src
         run: |
