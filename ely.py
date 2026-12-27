@@ -91,13 +91,13 @@ sub(A+'LocalAuthenticator.m', '#import "BaseAuthenticator.h"\n',
 
 # Account picker: Ely.by replaces the local (offline) option.
 sub(AL, '[self actionLoginLocal:sender];\n    }];\n    [picker addAction:actionLocal];',
-    '[self actionLoginLocal:sender];\n    }];\n    [picker addAction:[UIAlertAction actionWithTitle:@"Ely.by" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { [self actionLoginEly:sender]; }]];')
+    '[self actionLoginLocal:sender];\n    }];\n    [picker addAction:actionLocal];\n    [picker addAction:[UIAlertAction actionWithTitle:@"Ely.by" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { [self actionLoginEly:sender]; }]];')
 sub(AL, '} else if (selected[@"xboxGamertag"] == nil) {', '''} else if ([selected[@"ely"] boolValue]) {
         cell.detailTextLabel.text = @"Ely.by";
     } else if (selected[@"xboxGamertag"] == nil) {''')
 sub(AL, '- (void)actionLoginLocal:(UIView *)sender {', '''- (void)actionLoginEly:(UITableViewCell *)sender {
     UIAlertController *c = [UIAlertController alertControllerWithTitle:@"Sign in with Ely.by"
-        message:@"If two-factor auth is on, type password:123456" preferredStyle:UIAlertControllerStyleAlert];
+        message:nil preferredStyle:UIAlertControllerStyleAlert];
     [c addTextFieldWithConfigurationHandler:^(UITextField *f) {
         f.placeholder = @"Username or email";
         f.autocapitalizationType = UITextAutocapitalizationTypeNone;
@@ -131,14 +131,9 @@ sub(AL, '- (void)actionLoginLocal:(UIView *)sender {', '''- (void)actionLoginEly
 
 - (void)actionLoginLocal:(UIView *)sender {''')
 # Remove the offline option from the sheet.
-s = open(AL).read()
-i = s.index('    UIAlertAction *actionLocal = ')
-j = s.index('    [picker addAction:[UIAlertAction actionWithTitle:@"Ely.by"', i)
-open(AL, 'w').write(s[:i] + s[j:])
-
-# Play requires an Ely.by account plus one verified Microsoft owner.
-sub(NC, '    [self setInteractionEnabled:NO forDownloading:YES];\n\n    NSString *versionId', '''    if (![BaseAuthenticator.current isKindOfClass:ElyAuthenticator.class] || !ElyAuthenticator.ownsGame) {
-        showDialog(@"Sign in required", @"1. Sign in once with a Microsoft account that owns Minecraft.\\n2. Then add and select your Ely.by account.");
+# Play requires an offline or Ely.by account plus one verified Microsoft owner.
+sub(NC, '    [self setInteractionEnabled:NO forDownloading:YES];\n\n    NSString *versionId', '''    if (!([BaseAuthenticator.current isKindOfClass:ElyAuthenticator.class] || [BaseAuthenticator.current isKindOfClass:LocalAuthenticator.class]) || !ElyAuthenticator.ownsGame) {
+        showDialog(@"Sign in required", @"1. Sign in once with a Microsoft account that owns Minecraft.\\n2. Then pick an offline or Ely.by account.");
         return;
     }
 
