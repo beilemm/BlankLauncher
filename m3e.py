@@ -35,6 +35,24 @@ sub(L, 'self.lastSelectedIndex = 1;', 'self.lastSelectedIndex = 0;')
 sub(N, 'UIKit_launchMinecraftSurfaceVC(self.view.window, metadata);',
        'UIKit_launchMinecraftSurfaceVC(self.view.window ?: UIWindow.mainWindow, metadata);')
 
+# Imported renderers: LWJGL loads OpenGL before the window exists, so give Java the full path.
+J = 'Natives/JavaLauncher.m'
+sub(J, '        margv[++margc] = [NSString stringWithFormat:@"-Dorg.lwjgl.opengl.libname=%s", glLibName].UTF8String;\n',
+    """        NSString *glPath = @(glLibName);
+        NSString *userLib = [NSString stringWithFormat:@"%s/renderers/%s", getenv("POJAV_HOME"), glLibName];
+        if ([NSFileManager.defaultManager fileExistsAtPath:userLib]) {
+            glPath = userLib;
+            if (!dlopen(userLib.UTF8String, RTLD_GLOBAL)) NSLog(@"[Renderer] cannot load %@: %s", userLib, dlerror());
+        }
+        margv[++margc] = [NSString stringWithFormat:@"-Dorg.lwjgl.opengl.libname=%@", glPath].UTF8String;
+""")
+
+# This branch sets POJAV_HOME; AME_HOME (used by patch.py and ely.py) only exists on upstream main.
+for f in glob.glob('Natives/**/*.m', recursive=True):
+    s = open(f, encoding='utf-8').read()
+    if 'getenv("AME_HOME")' in s:
+        open(f, 'w', encoding='utf-8').write(s.replace('getenv("AME_HOME")', 'getenv("POJAV_HOME")'))
+
 # Turn off Liquid Glass so iOS 26 does not draw its own style over the Material one.
 P = 'Natives/Info.plist'
 if 'UIDesignRequiresCompatibility' not in open(P, encoding='utf-8').read():
