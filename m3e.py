@@ -42,6 +42,7 @@ sub(J, '        margv[++margc] = [NSString stringWithFormat:@"-Dorg.lwjgl.opengl
         NSString *userLib = [NSString stringWithFormat:@"%s/renderers/%s", getenv("POJAV_HOME"), glLibName];
         if ([NSFileManager.defaultManager fileExistsAtPath:userLib]) {
             glPath = userLib;
+            if (!dlopen("@rpath/libMoltenVK.dylib", RTLD_NOW | RTLD_GLOBAL)) NSLog(@"[Renderer] MoltenVK: %s", dlerror());
             if (!dlopen(userLib.UTF8String, RTLD_GLOBAL)) NSLog(@"[Renderer] cannot load %@: %s", userLib, dlerror());
         }
         margv[++margc] = [NSString stringWithFormat:@"-Dorg.lwjgl.opengl.libname=%@", glPath].UTF8String;

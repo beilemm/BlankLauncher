@@ -58,6 +58,8 @@ sub(E, '''    JNI_LWJGL_changeRenderer(renderer.UTF8String);
     NSString *lib = isUser ? user : [NSString stringWithFormat:@"@rpath/%@", renderer];
     JNI_LWJGL_changeRenderer(isUser ? user.UTF8String : renderer.UTF8String);
     // Preload renderer library
+    // MobileGL-type renderers expect Vulkan symbols to be loaded already.
+    if (isUser && !dlopen("@rpath/libMoltenVK.dylib", RTLD_NOW | RTLD_GLOBAL)) NSLog(@"[Renderer] MoltenVK: %s", dlerror());
     if (!dlopen(lib.UTF8String, RTLD_GLOBAL)) NSLog(@"[Renderer] dlopen failed: %s", dlerror());''')
 print('user renderers patched')
 
