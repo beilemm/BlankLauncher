@@ -9,4 +9,6 @@
 - (void)playVersion:(nonnull NSString *)version NS_SWIFT_NAME(play(_:));
 - (void)showAccountsFrom:(nonnull UIView *)view NS_SWIFT_NAME(showAccounts(_:));
 - (void)openClassic:(NSInteger)screen NS_SWIFT_NAME(openClassic(_:));
+- (nonnull NSArray<NSString *> *)profileNames;
+- (void)playProfile:(nonnull NSString *)name NS_SWIFT_NAME(playProfile(_:));
 @end

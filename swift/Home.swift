@@ -13,6 +13,7 @@ final class HomeModel: ObservableObject {
     weak var backend: BLBackend?
     @Published var versions: [MCVersion] = []
     @Published var selected: String?
+    @Published var profiles: [String] = []
     @Published var account: String?
     @Published var busy = false
     @Published var progress = 0.0
@@ -30,6 +31,7 @@ final class HomeModel: ObservableObject {
     private func refresh() {
         guard let b = backend else { return }
         account = b.accountName()
+        profiles = b.profileNames()
         busy = b.busy()
         progress = b.progressFraction()
         status = b.statusText()
@@ -60,10 +62,12 @@ private struct Anchor: UIViewRepresentable {
 struct HomeView: View {
     @StateObject var model: HomeModel
     @State private var channel = 0
+    @State private var picking = false
     @State private var accountAnchor = UIView()
 
     private var shown: [MCVersion] {
-        model.versions.filter { $0.type == (channel == 0 ? "release" : "snapshot") }
+        if channel == 2 { return model.profiles.map { MCVersion(id: $0, type: "installed") } }
+        return model.versions.filter { $0.type == (channel == 0 ? "release" : "snapshot") }
     }
 
     // SDL3 versions (26.4+) can't start yet: the core ships no lwjgl-sdl.
@@ -78,12 +82,12 @@ struct HomeView: View {
                 topBar
                 if geo.size.width > geo.size.height {
                     HStack(spacing: M3.Space.m) {
-                        card { versions }
+                        card { welcome }
                         card { launchPanel }.frame(width: min(300, geo.size.width * 0.36))
                     }
                 } else {
-                    card { versions }
-                    card { launchPanel }.fixedSize(horizontal: false, vertical: true)
+                    card { welcome }
+                    card { launchPanel }
                 }
             }
             .padding(M3.Space.m)
@@ -97,7 +101,6 @@ struct HomeView: View {
             Spacer()
             icon("arrow.down.circle", "Mod installer", 3)
             icon("gamecontroller", "Controls", 2)
-            icon("folder", "Profiles", 1)
             icon("gearshape", "Settings", 0)
         }
         .foregroundColor(M3.Color.onSurface)
@@ -117,9 +120,19 @@ struct HomeView: View {
             .background(RoundedRectangle(cornerRadius: 24).fill(M3.Color.surfaceContainer.opacity(0.5)))
     }
 
+    private var welcome: some View {
+        VStack(alignment: .leading, spacing: M3.Space.s) {
+            Text("Welcome").font(M3.TypeScale.titleMedium)
+            Text("Pick a version on the right, then tap Launch game.").font(M3.TypeScale.bodyMedium)
+            Spacer(minLength: 0)
+        }
+        .foregroundColor(M3.Color.onSurface)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
     private var versions: some View {
         VStack(spacing: M3.Space.m) {
-            M3ButtonGroup(options: ["Releases", "Snapshots"], selection: $channel)
+            M3ButtonGroup(options: ["Releases", "Snapshots", "Installed"], selection: $channel)
             versionList
         }
     }
@@ -135,7 +148,22 @@ struct HomeView: View {
             }
             .background(Anchor(view: accountAnchor))
             Spacer(minLength: 0)
-            Text(model.selected ?? "No version selected").font(M3.TypeScale.labelLarge)
+            Button { picking = true } label: {
+                HStack {
+                    Image(systemName: "cube.fill")
+                    Text(model.selected ?? "Select version").lineLimit(1)
+                    Spacer()
+                    Image(systemName: "chevron.up.chevron.down")
+                }
+                .font(M3.TypeScale.labelLarge)
+                .padding(M3.Space.m)
+                .foregroundColor(M3.Color.onSurface)
+                .background(RoundedRectangle(cornerRadius: 12).fill(M3.Color.surfaceContainer))
+            }
+            .sheet(isPresented: $picking) {
+                versions.padding(M3.Space.l).background(M3.Color.surface.ignoresSafeArea())
+                    .presentationDetents([.large])
+            }
             if unsupported {
                 Text("Not supported yet (needs SDL3). Pick 26.2.")
                     .font(M3.TypeScale.bodyMedium).multilineTextAlignment(.center)
@@ -146,7 +174,9 @@ struct HomeView: View {
                 Text(model.status).font(M3.TypeScale.bodyMedium).lineLimit(2)
             }
             Button {
-                if let v = model.selected { model.backend?.play(v) }
+                if let v = model.selected {
+                    if model.profiles.contains(v) { model.backend?.playProfile(v) } else { model.backend?.play(v) }
+                }
             } label: {
                 Label(model.busy ? "Downloading" : "Launch game", systemImage: "play.fill")
             }
@@ -173,7 +203,7 @@ struct HomeView: View {
         let big = M3.Shape.extraLarge, little = M3.Shape.extraSmall
         let top = on || v.id == shown.first?.id ? big : little
         let bottom = on || v.id == shown.last?.id ? big : little
-        return Button { withAnimation(M3.Motion.spatialDefault) { model.selected = v.id } } label: {
+        return Button { withAnimation(M3.Motion.spatialDefault) { model.selected = v.id }; picking = false } label: {
             HStack {
                 Text(v.id).font(M3.TypeScale.titleMedium)
                 Spacer()
