@@ -7,7 +7,13 @@
 #import "PLProfiles.h"
 #import "authenticator/BaseAuthenticator.h"
 #import "ios_uikit_bridge.h"
+#import "installer/FabricInstallViewController.h"
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import "utils.h"
+
+@interface BLHomeViewController () <UIDocumentPickerDelegate>
+@property(nonatomic) NSString *importExtension;
+@end
 
 @implementation BLHomeViewController
 
@@ -44,13 +50,21 @@
     [host didMoveToParentViewController:self];
 }
 
-// The Material screen has its own Play button, so hide the classic toolbar while it is visible.
+// The Material shell is full screen: hide the classic sidebar, bar and toolbar while it is visible.
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
+    [self.navigationController setNavigationBarHidden:YES animated:animated];
     [self.navigationController setToolbarHidden:YES animated:animated];
+}
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    self.splitViewController.presentsWithGesture = NO;
+    self.splitViewController.preferredDisplayMode = UISplitViewControllerDisplayModeSecondaryOnly;
 }
 - (void)viewWillDisappear:(BOOL)animated {
     [super viewWillDisappear:animated];
+    self.splitViewController.presentsWithGesture = YES;
+    [self.navigationController setNavigationBarHidden:NO animated:animated];
     [self.navigationController setToolbarHidden:NO animated:animated];
 }
 
@@ -87,22 +101,103 @@
 }
 
 - (void)playVersion:(NSString *)version {
+    NSString *name = [@"Minecraft " stringByAppendingString:version];
+    PLProfiles *profiles = PLProfiles.current;
+    if (!profiles.profiles[name]) {
+        profiles.profiles[name] = [@{@"name": name, @"lastVersionId": version} mutableCopy];
+    }
+    [self playProfile:name];
+}
+
+- (void)playProfile:(NSString *)name {
     if ([self task]) return;
     if (!BaseAuthenticator.current) {
         [self showAccountsFrom:self.view];
         return;
     }
-    // Reuse the core launch path (account checks, downloads, JIT) through a per-version profile.
-    NSString *name = [@"Minecraft " stringByAppendingString:version];
     PLProfiles *profiles = PLProfiles.current;
-    if (!profiles.profiles[name]) {
-        profiles.profiles[name] = [@{@"name": name, @"lastVersionId": version,
-            @"renderer": @ RENDERER_NAME_MOBILEGLUES} mutableCopy];
-    }
+    if (!profiles.profiles[name]) return;
+    // The Renderer screen is the single source of truth, so drop any per-profile override.
+    [profiles.profiles[name] removeObjectForKey:@"renderer"];
+    [self ensureRenderer];
     profiles.selectedProfileName = name;
     [profiles save];
     UITextField *field = [self.navigationController valueForKey:@"versionTextField"];
     field.text = name;
     [self.navigationController performSelector:NSSelectorFromString(@"launchMinecraft:") withObject:nil];
+}
+
+// "auto" is not reliable for Minecraft 26, so start with MobileGlues.
+- (void)ensureRenderer {
+    NSString *current = getPrefObject(@"video.renderer");
+    if (!current || [current isEqualToString:@"auto"]) setPrefObject(@"video.renderer", @ RENDERER_NAME_MOBILEGLUES);
+}
+
+- (NSArray<NSString *> *)profileNames {
+    return [PLProfiles.current.profiles.allKeys sortedArrayUsingSelector:@selector(localizedStandardCompare:)] ?: @[];
+}
+- (id)preferenceForKey:(NSString *)key {
+    if ([key isEqualToString:@"video.renderer"]) [self ensureRenderer];
+    return getPrefObject(key);
+}
+- (void)setPreference:(id)value forKey:(NSString *)key { setPrefObject(key, value); }
+- (double)maximumMemory { return (NSProcessInfo.processInfo.physicalMemory / 1048576) * 0.85; }
+- (NSArray<NSString *> *)rendererKeys { return getRendererKeys(NO); }
+- (NSArray<NSString *> *)rendererNames { return getRendererNames(NO); }
+
+- (NSString *)modDirectory {
+    return [NSString stringWithFormat:@"%s/instances/%@/%@/mods", getenv("POJAV_HOME"),
+        getPrefObject(@"general.game_directory"), [PLProfiles resolveKeyForCurrentProfile:@"gameDir"]].stringByStandardizingPath;
+}
+- (NSArray<NSString *> *)modNames {
+    NSArray *all = [NSFileManager.defaultManager contentsOfDirectoryAtPath:[self modDirectory] error:nil] ?: @[];
+    return [[all filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"self ENDSWITH '.jar'"]]
+        sortedArrayUsingSelector:@selector(localizedStandardCompare:)];
+}
+- (void)deleteMod:(NSString *)name {
+    [NSFileManager.defaultManager removeItemAtPath:[[self modDirectory] stringByAppendingPathComponent:name.lastPathComponent] error:nil];
+}
+
+- (void)importFilesWithExtension:(NSString *)extension {
+    self.importExtension = extension;
+    UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc]
+        initForOpeningContentTypes:@[UTTypeData] asCopy:YES];
+    picker.delegate = self;
+    picker.allowsMultipleSelection = YES;
+    [self presentViewController:picker animated:YES completion:nil];
+}
+- (void)documentPicker:(UIDocumentPickerViewController *)picker didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    BOOL dylib = [self.importExtension isEqualToString:@"dylib"];
+    NSString *dir = dylib ? [NSString stringWithFormat:@"%s/renderers", getenv("POJAV_HOME")] : [self modDirectory];
+    NSFileManager *fm = NSFileManager.defaultManager;
+    [fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+    NSUInteger count = 0;
+    for (NSURL *url in urls) {
+        NSString *name = url.lastPathComponent;
+        if (![name.pathExtension.lowercaseString isEqualToString:self.importExtension]) continue;
+        if (dylib && ![name hasPrefix:@"librender_"]) name = [@"librender_" stringByAppendingString:name];
+        NSString *target = [dir stringByAppendingPathComponent:name];
+        [fm removeItemAtPath:target error:nil];
+        if ([fm copyItemAtURL:url toURL:[NSURL fileURLWithPath:target] error:nil]) count++;
+    }
+    showDialog(@"Import", [NSString stringWithFormat:@"%lu .%@ file(s) imported.", (unsigned long)count, self.importExtension]);
+}
+
+- (void)openClassic:(NSInteger)screen {
+    UINavigationController *nav = self.navigationController;
+    if (screen == 0) {
+        [nav pushViewController:[NSClassFromString(@"LauncherPreferencesViewController") new] animated:YES];
+    } else if (screen == 1) {
+        [nav pushViewController:[NSClassFromString(@"LauncherProfilesViewController") new] animated:YES];
+    } else if (screen == 2) {
+        [nav performSelector:NSSelectorFromString(@"enterCustomControls")];
+    } else if (screen == 3) {
+        [nav performSelector:NSSelectorFromString(@"enterModInstaller")];
+    } else if (screen == 4) {
+        // This screen closes itself by dismissing its own navigation controller.
+        UINavigationController *sheet = [[UINavigationController alloc] initWithRootViewController:[FabricInstallViewController new]];
+        sheet.modalPresentationStyle = UIModalPresentationFormSheet;
+        [self presentViewController:sheet animated:YES completion:nil];
+    }
 }
 @end
