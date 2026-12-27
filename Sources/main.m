@@ -3,6 +3,7 @@
 #import <dlfcn.h>
 #import <jni.h>
 #import "jit.h"
+#import "Downloader.h"
 
 extern int csops(pid_t pid, unsigned int ops, void *addr, size_t size);
 #define CS_OPS_STATUS 0
@@ -15,6 +16,10 @@ static BOOL JITFlagSet(void) {
 
 @interface Home : UIViewController
 @property UITextView *logView;
+@property NSString *version;
+@property NSString *loader;
+@property UIButton *versionButton;
+@property UIButton *loaderButton;
 @end
 
 @implementation Home
@@ -31,9 +36,40 @@ static BOOL JITFlagSet(void) {
     [b addTarget:self action:sel forControlEvents:UIControlEventTouchUpInside];
     return b;
 }
+- (UIButton *)picker:(NSString *)title {
+    UIButtonConfiguration *c = [UIButtonConfiguration tintedButtonConfiguration];
+    c.title = title;
+    c.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+    UIButton *b = [UIButton buttonWithConfiguration:c primaryAction:nil];
+    b.showsMenuAsPrimaryAction = YES;
+    return b;
+}
+- (void)setMenu:(UIButton *)b items:(NSArray *)items pick:(void (^)(NSString *))pick {
+    NSMutableArray *actions = [NSMutableArray array];
+    for (NSString *i in items)
+        [actions addObject:[UIAction actionWithTitle:i image:nil identifier:nil handler:^(UIAction *a) {
+            UIButtonConfiguration *c = b.configuration;
+            c.title = i;
+            b.configuration = c;
+            pick(i);
+        }]];
+    b.menu = [UIMenu menuWithChildren:actions];
+}
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor = UIColor.systemBackgroundColor;
+    self.version = @"1.21.11";
+    self.loader = @"Vanilla";
+    self.versionButton = [self picker:self.version];
+    self.loaderButton = [self picker:self.loader];
+    __weak Home *weak = self;
+    [self setMenu:self.loaderButton items:@[@"Vanilla", @"Fabric", @"Quilt"] pick:^(NSString *x) { weak.loader = x; }];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSArray *all = Releases();
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [weak setMenu:weak.versionButton items:all pick:^(NSString *x) { weak.version = x; }];
+        });
+    });
     UILabel *title = [UILabel new];
     title.text = @"Blank Launcher";
     title.font = [UIFont systemFontOfSize:34 weight:UIFontWeightBold];
@@ -45,9 +81,10 @@ static BOOL JITFlagSet(void) {
     self.logView.layer.cornerRadius = 28;
     self.logView.textContainerInset = UIEdgeInsetsMake(16, 12, 16, 12);
     UIStackView *s = [[UIStackView alloc] initWithArrangedSubviews:@[
-        title, self.logView,
+        title, self.versionButton, self.loaderButton, self.logView,
         [self button:@"Check JIT" action:@selector(checkJIT)],
         [self button:@"Test Dual JIT" action:@selector(testDualJIT)],
+        [self button:@"Download" action:@selector(download)],
         [self button:@"Play" action:@selector(play)]]];
     s.axis = UILayoutConstraintAxisVertical;
     s.spacing = 12;
@@ -68,6 +105,27 @@ static BOOL JITFlagSet(void) {
 - (void)testDualJIT {
     if (!JITFlagSet()) { [self log:@"Enable JIT first."]; return; }
     [self log:DualJITTest()];
+}
+- (void)download {
+    static BOOL busy = NO;
+    if (busy) return;
+    busy = YES;
+    UIApplication.sharedApplication.idleTimerDisabled = YES;
+    NSString *mc = self.version, *loader = self.loader;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSString *docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES)[0];
+        NSString *root = [docs stringByAppendingPathComponent:@"minecraft"];
+        NSString *r = Download(mc, root, ^(NSString *m) { [self post:m]; });
+        if ([r isEqualToString:@"Download complete"] && ![loader isEqualToString:@"Vanilla"]) {
+            [self post:r];
+            r = InstallLoader(loader, mc, root);
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            busy = NO;
+            UIApplication.sharedApplication.idleTimerDisabled = NO;
+            [self log:r];
+        });
+    });
 }
 - (void)post:(NSString *)m { dispatch_async(dispatch_get_main_queue(), ^{ [self log:m]; }); }
 - (void)play {
