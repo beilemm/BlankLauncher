@@ -35,6 +35,13 @@ jobs:
             -o Natives/resources/Frameworks/librender_blank.dylib
           find ../kit/renderers -name 'librender_*.dylib' -exec cp {} Natives/resources/Frameworks/ \;
 
+      # JavaApp's Makefile is not parallel-safe: javac jobs overwrite each other's class files.
+      - name: Build Java sources serially
+        working-directory: src
+        run: |
+          sed -i '' 's/-C JavaApp -j$(JOBS)/-C JavaApp -j1/' Makefile
+          grep -n -e '-C JavaApp -j1' Makefile
+
       # No top-level -j: the first failing target stops the build, so its error is at the end.
       - name: Build IPA
         working-directory: src
