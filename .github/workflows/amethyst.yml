@@ -1,0 +1,31 @@
+name: Build Blank Launcher (Amethyst)
+on: workflow_dispatch
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: kit
+      - uses: actions/checkout@v4
+        with:
+          repository: AngelAuraMC/Amethyst-iOS
+          submodules: recursive
+          path: src
+      - uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: '8'
+      - run: brew install ldid make
+      - name: Patch and build
+        run: |
+          cd src
+          python3 ../kit/patch.py
+          xcrun -sdk iphoneos clang -arch arm64 -miphoneos-version-min=14.0 -dynamiclib \
+            -install_name @rpath/librender_blank.dylib ../kit/renderers/blank.c -o Natives/resources/Frameworks/librender_blank.dylib
+          find ../kit/renderers -name 'librender_*.dylib' -exec cp {} Natives/resources/Frameworks/ \;
+          gmake -j$(sysctl -n hw.ncpu) package PLATFORM=2 BOOTJDK="$JAVA_HOME/bin"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BlankLauncher
+          path: src/artifacts/*.ipa
