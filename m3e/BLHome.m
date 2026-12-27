@@ -146,7 +146,7 @@
 - (NSArray<NSString *> *)rendererNames { return getRendererNames(NO); }
 
 - (NSString *)modDirectory {
-    return [NSString stringWithFormat:@"%s/instances/%@/%@/mods", getenv("POJAV_HOME"),
+    return [NSString stringWithFormat:@"%s/instances/%@/%@/mods", (getenv("POJAV_HOME") ?: getenv("AME_HOME")),
         getPrefObject(@"general.game_directory"), [PLProfiles resolveKeyForCurrentProfile:@"gameDir"]].stringByStandardizingPath;
 }
 - (NSArray<NSString *> *)modNames {
@@ -168,7 +168,7 @@
 }
 - (void)documentPicker:(UIDocumentPickerViewController *)picker didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
     BOOL dylib = [self.importExtension isEqualToString:@"dylib"];
-    NSString *dir = dylib ? [NSString stringWithFormat:@"%s/renderers", getenv("POJAV_HOME")] : [self modDirectory];
+    NSString *dir = dylib ? [NSString stringWithFormat:@"%s/renderers", (getenv("POJAV_HOME") ?: getenv("AME_HOME"))] : [self modDirectory];
     NSFileManager *fm = NSFileManager.defaultManager;
     [fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
     NSUInteger count = 0;
