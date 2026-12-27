@@ -15,6 +15,66 @@
 @property(nonatomic) NSString *importExtension;
 @end
 
+// Zalith-style settings: category rail on the left, the classic preferences on the right.
+@interface BLSettingsViewController : UIViewController
+@property(nonatomic, copy) void (^open)(NSInteger screen);
+@end
+
+@implementation BLSettingsViewController
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = UIColor.systemBackgroundColor;
+    UIStackView *rail = [UIStackView new];
+    rail.axis = UILayoutConstraintAxisVertical;
+    rail.spacing = 6;
+    rail.translatesAutoresizingMaskIntoConstraints = NO;
+    NSArray *items = @[@[@"Home", @"house", @-1], @[@"Settings", @"gearshape.fill", @0],
+                       @[@"Controls", @"gamecontroller", @2], @[@"Mods", @"arrow.down.circle", @3]];
+    for (NSArray *item in items) {
+        UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
+        [b setTitle:[@"  " stringByAppendingString:item[0]] forState:UIControlStateNormal];
+        [b setImage:[UIImage systemImageNamed:item[1]] forState:UIControlStateNormal];
+        b.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+        b.tag = [item[2] integerValue];
+        if (b.tag == 0) b.backgroundColor = UIColor.secondarySystemBackgroundColor;
+        b.layer.cornerRadius = 12;
+        [b addTarget:self action:@selector(tap:) forControlEvents:UIControlEventTouchUpInside];
+        [b.heightAnchor constraintEqualToConstant:44].active = YES;
+        [rail addArrangedSubview:b];
+    }
+    UINavigationController *content = [[UINavigationController alloc]
+        initWithRootViewController:[NSClassFromString(@"LauncherPreferencesViewController") new]];
+    [self addChildViewController:content];
+    content.view.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:rail];
+    [self.view addSubview:content.view];
+    [content didMoveToParentViewController:self];
+    UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [rail.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:8],
+        [rail.topAnchor constraintEqualToAnchor:safe.topAnchor constant:8],
+        [rail.widthAnchor constraintEqualToConstant:130],
+        [content.view.leadingAnchor constraintEqualToAnchor:rail.trailingAnchor constant:8],
+        [content.view.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [content.view.topAnchor constraintEqualToAnchor:self.view.topAnchor],
+        [content.view.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor]]];
+}
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    [self.navigationController setNavigationBarHidden:YES animated:animated];
+    [self.navigationController setToolbarHidden:YES animated:animated];
+}
+- (void)tap:(UIButton *)sender {
+    NSInteger screen = sender.tag;
+    if (screen == 0) return;
+    void (^open)(NSInteger) = self.open;
+    UINavigationController *nav = self.navigationController;
+    [nav popViewControllerAnimated:NO];
+    [nav setNavigationBarHidden:NO animated:NO];
+    if (screen > 0 && open) open(screen);
+}
+@end
+
 @implementation BLHomeViewController
 
 - (instancetype)init {
@@ -65,10 +125,13 @@
     [super viewWillDisappear:animated];
     self.splitViewController.presentsWithGesture = YES;
     [self.navigationController setNavigationBarHidden:NO animated:animated];
-    [self.navigationController setToolbarHidden:NO animated:animated];
 }
 
 #pragma mark BLBackend
+
+- (NSArray<NSString *> *)profileNames {
+    return [[PLProfiles.current.profiles allKeys] sortedArrayUsingSelector:@selector(localizedStandardCompare:)];
+}
 
 - (NSString *)accountName { return BaseAuthenticator.current.authData[@"username"]; }
 - (MinecraftResourceDownloadTask *)task { return [self.navigationController valueForKey:@"task"]; }
@@ -186,7 +249,10 @@
 - (void)openClassic:(NSInteger)screen {
     UINavigationController *nav = self.navigationController;
     if (screen == 0) {
-        [nav pushViewController:[NSClassFromString(@"LauncherPreferencesViewController") new] animated:YES];
+        BLSettingsViewController *settings = [BLSettingsViewController new];
+        __weak BLHomeViewController *weakSelf = self;
+        settings.open = ^(NSInteger next) { [weakSelf openClassic:next]; };
+        [nav pushViewController:settings animated:YES];
     } else if (screen == 1) {
         [nav pushViewController:[NSClassFromString(@"LauncherProfilesViewController") new] animated:YES];
     } else if (screen == 2) {
