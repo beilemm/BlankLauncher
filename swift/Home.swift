@@ -66,47 +66,93 @@ struct HomeView: View {
         model.versions.filter { $0.type == (channel == 0 ? "release" : "snapshot") }
     }
 
+    // SDL3 versions (26.4+) can't start yet: the core ships no lwjgl-sdl.
+    private var unsupported: Bool {
+        guard let v = model.selected, v.hasPrefix("26.") else { return false }
+        return v.compare("26.4", options: .numeric) != .orderedAscending
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: M3.Space.l) {
-            header
+        GeometryReader { geo in
+            VStack(spacing: M3.Space.m) {
+                topBar
+                if geo.size.width > geo.size.height {
+                    HStack(spacing: M3.Space.m) {
+                        card { versions }
+                        card { launchPanel }.frame(width: min(300, geo.size.width * 0.36))
+                    }
+                } else {
+                    card { versions }
+                    card { launchPanel }.fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(M3.Space.m)
+        }
+        .background(M3.Color.surface.ignoresSafeArea())
+    }
+
+    private var topBar: some View {
+        HStack(spacing: M3.Space.l) {
+            Text("Blank Launcher").font(M3.TypeScale.titleMedium).lineLimit(1)
+            Spacer()
+            icon("arrow.down.circle", "Mod installer", 3)
+            icon("gamecontroller", "Controls", 2)
+            icon("folder", "Profiles", 1)
+            icon("gearshape", "Settings", 0)
+        }
+        .foregroundColor(M3.Color.onSurface)
+    }
+
+    private func icon(_ name: String, _ label: String, _ screen: Int) -> some View {
+        Button { model.backend?.openClassic(screen) } label: {
+            Image(systemName: name).font(.title3).frame(width: 44, height: 44)
+        }
+        .accessibilityLabel(label)
+    }
+
+    private func card<C: View>(@ViewBuilder _ content: () -> C) -> some View {
+        content()
+            .padding(M3.Space.m)
+            .frame(maxWidth: .infinity)
+            .background(RoundedRectangle(cornerRadius: 24).fill(M3.Color.surfaceContainer.opacity(0.5)))
+    }
+
+    private var versions: some View {
+        VStack(spacing: M3.Space.m) {
             M3ButtonGroup(options: ["Releases", "Snapshots"], selection: $channel)
             versionList
+        }
+    }
+
+    private var launchPanel: some View {
+        VStack(spacing: M3.Space.s) {
+            Button { model.backend?.showAccounts(accountAnchor) } label: {
+                VStack(spacing: M3.Space.s) {
+                    Image(systemName: "person.crop.square.fill").font(.system(size: 48))
+                    Text(model.account ?? "Add account").font(M3.TypeScale.titleMedium).lineLimit(1)
+                }
+                .foregroundColor(M3.Color.onSurface)
+            }
+            .background(Anchor(view: accountAnchor))
+            Spacer(minLength: 0)
+            Text(model.selected ?? "No version selected").font(M3.TypeScale.labelLarge)
+            if unsupported {
+                Text("Not supported yet (needs SDL3). Pick 26.2.")
+                    .font(M3.TypeScale.bodyMedium).multilineTextAlignment(.center)
+                    .foregroundColor(.red)
+            }
             if model.busy {
                 M3WavyProgress(value: model.progress)
-                Text(model.status).font(M3.TypeScale.bodyMedium).foregroundColor(M3.Color.onSurfaceVariant)
+                Text(model.status).font(M3.TypeScale.bodyMedium).lineLimit(2)
             }
             Button {
                 if let v = model.selected { model.backend?.play(v) }
             } label: {
-                Label(model.busy ? "Downloading" : "Play \(model.selected ?? "")", systemImage: "play.fill")
+                Label(model.busy ? "Downloading" : "Launch game", systemImage: "play.fill")
             }
-            .buttonStyle(M3ButtonStyle(height: 72))
-            .disabled(model.busy || model.selected == nil)
-            .opacity(model.selected == nil ? 0.38 : 1)
-        }
-        .padding(M3.Space.l)
-        .frame(maxWidth: 640)
-        .frame(maxWidth: .infinity)
-        .background(M3.Color.surface.ignoresSafeArea())
-    }
-
-    private var header: some View {
-        VStack(alignment: .leading, spacing: M3.Space.m) {
-            Text("Blank Launcher").font(M3.TypeScale.displaySmall).foregroundColor(M3.Color.onSurface)
-            HStack(spacing: M3.Space.s) {
-                Text("Java 25")
-                    .font(M3.TypeScale.labelLarge)
-                    .padding(.horizontal, M3.Space.m)
-                    .frame(height: 40)
-                    .foregroundColor(M3.Color.onTertiaryContainer)
-                    .background(Capsule().fill(M3.Color.tertiaryContainer))
-                Button { model.backend?.showAccounts(accountAnchor) } label: {
-                    Label(model.account ?? "Sign in", systemImage: "person.fill").lineLimit(1)
-                }
-                .buttonStyle(M3ButtonStyle(container: M3.Color.secondaryContainer,
-                                           content: M3.Color.onSecondaryContainer, height: 40))
-                .background(Anchor(view: accountAnchor))
-            }
+            .buttonStyle(M3ButtonStyle(height: 56))
+            .disabled(model.busy || model.selected == nil || unsupported)
+            .opacity(model.selected == nil || unsupported ? 0.38 : 1)
         }
     }
 

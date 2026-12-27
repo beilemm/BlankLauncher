@@ -8,4 +8,5 @@
 - (nonnull NSString *)statusText;
 - (void)playVersion:(nonnull NSString *)version NS_SWIFT_NAME(play(_:));
 - (void)showAccountsFrom:(nonnull UIView *)view NS_SWIFT_NAME(showAccounts(_:));
+- (void)openClassic:(NSInteger)screen NS_SWIFT_NAME(openClassic(_:));
 @end
