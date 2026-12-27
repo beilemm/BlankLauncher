@@ -30,10 +30,28 @@ jobs:
         working-directory: src
         run: |
           python3 ../kit/patch.py
+          python3 ../kit/ely.py
+          python3 ../kit/ely.py
           xcrun -sdk iphoneos clang -arch arm64 -miphoneos-version-min=14.0 -dynamiclib \
             -install_name @rpath/librender_blank.dylib ../kit/renderers/blank.c \
             -o Natives/resources/Frameworks/librender_blank.dylib
           find ../kit/renderers -name 'librender_*.dylib' -exec cp {} Natives/resources/Frameworks/ \;
+
+      - name: Download authlib-injector
+        working-directory: src
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo yushijinhua/authlib-injector \
+            --pattern 'authlib-injector-*.jar' --output JavaApp/libs/others/authlib-injector.jar
+
+      - name: Download authlib-injector
+        working-directory: src
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo yushijinhua/authlib-injector \
+            --pattern 'authlib-injector-*.jar' --output JavaApp/libs/others/authlib-injector.jar
 
       # JavaApp's Makefile is not parallel-safe: javac jobs overwrite each other's class files.
       - name: Build Java sources serially
