@@ -12,6 +12,8 @@ jobs:
       - uses: actions/checkout@v5
         with:
           repository: AngelAuraMC/Amethyst-iOS
+          # Unmerged PR #293 (Java 25 + LWJGL 3.4.1), pinned to a reviewed commit.
+          ref: 67f7537f892a4966df3fb289e68f0bac461dbdec
           submodules: recursive
           path: src
 
@@ -31,10 +33,19 @@ jobs:
         run: |
           python3 ../kit/patch.py
           python3 ../kit/ely.py
+          python3 ../kit/m3e.py
           xcrun -sdk iphoneos clang -arch arm64 -miphoneos-version-min=14.0 -dynamiclib \
             -install_name @rpath/librender_blank.dylib ../kit/renderers/blank.c \
             -o Natives/resources/Frameworks/librender_blank.dylib
           find ../kit/renderers -name 'librender_*.dylib' -exec cp {} Natives/resources/Frameworks/ \;
+
+      - name: Build SwiftUI layer
+        working-directory: src
+        run: |
+          xcrun -sdk iphoneos swiftc -target arm64-apple-ios16.0 -O -emit-library -parse-as-library \
+            -module-name BlankUI -import-objc-header ../kit/swift/BLBridge.h \
+            -Xlinker -install_name -Xlinker @rpath/libBlankUI.dylib \
+            -o Natives/resources/Frameworks/libBlankUI.dylib ../kit/swift/*.swift
 
       - name: Download authlib-injector
         working-directory: src
