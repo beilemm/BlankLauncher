@@ -9,55 +9,32 @@ struct MCVersion: Decodable, Identifiable {
 }
 private struct Manifest: Decodable { let versions: [MCVersion] }
 
-/// What the Play button will launch: a saved profile (may include Fabric) or a plain version.
-enum LaunchTarget: Equatable {
-    case profile(String)
-    case version(String)
-    var title: String {
-        switch self {
-        case .profile(let name): return name
-        case .version(let id): return id
-        }
-    }
-}
-
-final class LauncherModel: ObservableObject {
+final class HomeModel: ObservableObject {
     weak var backend: BLBackend?
     @Published var versions: [MCVersion] = []
+    @Published var selected: String?
     @Published var profiles: [String] = []
-    @Published var target: LaunchTarget?
     @Published var account: String?
     @Published var busy = false
     @Published var progress = 0.0
     @Published var status = ""
     @Published var loadFailed = false
-    @Published var rendererKeys: [String] = []
-    @Published var rendererNames: [String] = []
-    @Published var mods: [String] = []
     private var timer: Timer?
 
     init(backend: BLBackend) {
         self.backend = backend
-        refresh()
-        timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.refresh() }
+        timer = Timer.scheduledTimer(withTimeInterval: 0.3, repeats: true) { [weak self] _ in self?.refresh() }
         load()
     }
     deinit { timer?.invalidate() }
 
-    private func set<T: Equatable>(_ path: ReferenceWritableKeyPath<LauncherModel, T>, _ value: T) {
-        if self[keyPath: path] != value { self[keyPath: path] = value }
-    }
-
-    func refresh() {
+    private func refresh() {
         guard let b = backend else { return }
-        set(\.account, b.accountName())
-        set(\.busy, b.busy())
-        set(\.progress, b.progressFraction())
-        set(\.status, b.statusText())
-        set(\.profiles, b.profileNames())
-        set(\.rendererKeys, b.rendererKeys())
-        set(\.rendererNames, b.rendererNames())
-        set(\.mods, b.modNames())
+        account = b.accountName()
+        profiles = b.profileNames()
+        busy = b.busy()
+        progress = b.progressFraction()
+        status = b.statusText()
     }
 
     func load() {
@@ -69,107 +46,9 @@ final class LauncherModel: ObservableObject {
                 guard let self = self else { return }
                 guard let list = list else { self.loadFailed = true; return }
                 self.versions = list.versions.filter { $0.isSupported }
-                if self.target == nil, let latest = self.versions.first(where: { $0.type == "release" }) {
-                    self.target = .version(latest.id)
-                }
+                if self.selected == nil { self.selected = self.versions.first { $0.type == "release" }?.id }
             }
         }.resume()
-    }
-
-    func play() {
-        switch target {
-        case .profile(let name): backend?.play(profile: name)
-        case .version(let id): backend?.play(version: id)
-        case nil: break
-        }
-    }
-
-    func flag(_ key: String) -> Binding<Bool> {
-        Binding(get: { (self.backend?.preference(key) as? NSNumber)?.boolValue ?? false },
-                set: { self.backend?.setPreference(NSNumber(value: $0), key: key); self.objectWillChange.send() })
-    }
-    func number(_ key: String) -> Binding<Double> {
-        Binding(get: { (self.backend?.preference(key) as? NSNumber)?.doubleValue ?? 0 },
-                set: { self.backend?.setPreference(NSNumber(value: Int($0)), key: key); self.objectWillChange.send() })
-    }
-}
-
-enum Destination: Int, CaseIterable, Identifiable {
-    case home, versions, mods, renderer, settings
-    var id: Int { rawValue }
-    var title: String { ["Home", "Versions", "Mods", "Renderer", "Settings"][rawValue] }
-    var icon: String { ["house.fill", "square.stack.3d.up.fill", "puzzlepiece.fill", "cpu.fill", "gearshape.fill"][rawValue] }
-}
-
-/// Android-style shell: navigation rail when wide, bottom navigation bar when narrow.
-struct LauncherShell: View {
-    @StateObject var model: LauncherModel
-    @State private var destination = Destination.home
-
-    var body: some View {
-        GeometryReader { geo in
-            if geo.size.width >= 600 {
-                HStack(spacing: 0) {
-                    rail
-                    screen
-                    LaunchPanel(model: model).frame(width: min(280, geo.size.width * 0.32)).padding(M3.Space.m)
-                }
-            } else {
-                VStack(spacing: 0) {
-                    screen
-                    if destination == .home { LaunchPanel(model: model).padding(.horizontal, M3.Space.l) }
-                    bar
-                }
-            }
-        }
-        .background(M3.Color.surface.ignoresSafeArea())
-        .tint(M3.Color.primary)
-    }
-
-    @ViewBuilder private var screen: some View {
-        Group {
-            switch destination {
-            case .home: HomeScreen(model: model)
-            case .versions: VersionsScreen(model: model)
-            case .mods: ModsScreen(model: model)
-            case .renderer: RendererScreen(model: model)
-            case .settings: SettingsScreen(model: model)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private var rail: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(spacing: M3.Space.m) {
-                ForEach(Destination.allCases) { item($0) }
-            }
-            .padding(.vertical, M3.Space.m)
-        }
-        .frame(width: 88)
-    }
-
-    private var bar: some View {
-        HStack(spacing: 0) {
-            ForEach(Destination.allCases) { item($0).frame(maxWidth: .infinity) }
-        }
-        .padding(.vertical, M3.Space.s)
-        .background(M3.Color.surfaceContainer.ignoresSafeArea(edges: .bottom))
-    }
-
-    private func item(_ d: Destination) -> some View {
-        let on = d == destination
-        return Button { withAnimation(M3.Motion.spatialFast) { destination = d } } label: {
-            VStack(spacing: M3.Space.xs) {
-                Image(systemName: d.icon)
-                    .frame(width: on ? 56 : 40, height: 32)
-                    .background(Capsule().fill(on ? M3.Color.secondaryContainer : SwiftUI.Color.clear))
-                Text(d.title).font(M3.TypeScale.labelLarge).lineLimit(1).minimumScaleFactor(0.7)
-            }
-            .foregroundColor(on ? M3.Color.onSurface : M3.Color.onSurfaceVariant)
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
@@ -180,35 +59,188 @@ private struct Anchor: UIViewRepresentable {
     func updateUIView(_ uiView: UIView, context: Context) {}
 }
 
-/// Account, selected version and the large Play button.
-struct LaunchPanel: View {
-    @ObservedObject var model: LauncherModel
+struct HomeView: View {
+    @StateObject var model: HomeModel
+    @State private var channel = 0
+    @State private var picking = false
     @State private var accountAnchor = UIView()
 
+    private var shown: [MCVersion] {
+        if channel == 2 { return model.profiles.map { MCVersion(id: $0, type: "installed") } }
+        return model.versions.filter { $0.type == (channel == 0 ? "release" : "snapshot") }
+    }
+
+    // SDL3 versions (26.4+) can't start yet: the core ships no lwjgl-sdl.
+    private var unsupported: Bool {
+        guard let v = model.selected, v.hasPrefix("26.") else { return false }
+        return v.compare("26.4", options: .numeric) != .orderedAscending
+    }
+
     var body: some View {
-        VStack(spacing: M3.Space.m) {
-            Button { model.backend?.showAccounts(accountAnchor) } label: {
-                Label(model.account ?? "Sign in", systemImage: "person.crop.circle.fill").lineLimit(1)
+        GeometryReader { geo in
+            VStack(spacing: M3.Space.m) {
+                topBar
+                if geo.size.width > geo.size.height {
+                    HStack(spacing: M3.Space.m) {
+                        card { welcome }
+                        card { launchPanel }.frame(width: min(300, geo.size.width * 0.36))
+                    }
+                } else {
+                    card { welcome }
+                    card { launchPanel }
+                }
             }
-            .buttonStyle(M3ButtonStyle(container: M3.Color.secondaryContainer,
-                                       content: M3.Color.onSecondaryContainer, height: 48))
+            .padding(M3.Space.m)
+        }
+        .background(M3.Color.surface.ignoresSafeArea())
+    }
+
+    private var topBar: some View {
+        HStack(spacing: M3.Space.l) {
+            Text("Blank Launcher").font(M3.TypeScale.titleMedium).lineLimit(1)
+            Spacer()
+            icon("arrow.down.circle", "Mod installer", 3)
+            icon("gamecontroller", "Controls", 2)
+            icon("gearshape", "Settings", 0)
+        }
+        .foregroundColor(M3.Color.onSurface)
+    }
+
+    private func icon(_ name: String, _ label: String, _ screen: Int) -> some View {
+        Button { model.backend?.openClassic(screen) } label: {
+            Image(systemName: name).font(.title3).frame(width: 44, height: 44)
+        }
+        .accessibilityLabel(label)
+    }
+
+    private func card<C: View>(@ViewBuilder _ content: () -> C) -> some View {
+        content()
+            .padding(M3.Space.m)
+            .frame(maxWidth: .infinity)
+            .background(RoundedRectangle(cornerRadius: 24).fill(M3.Color.surfaceContainer.opacity(0.5)))
+    }
+
+    private var welcome: some View {
+        VStack(alignment: .leading, spacing: M3.Space.s) {
+            Text("Welcome").font(M3.TypeScale.titleMedium)
+            Text("Pick a version on the right, then tap Launch game.").font(M3.TypeScale.bodyMedium)
+            Spacer(minLength: 0)
+        }
+        .foregroundColor(M3.Color.onSurface)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private var versions: some View {
+        VStack(spacing: M3.Space.m) {
+            M3ButtonGroup(options: ["Releases", "Snapshots", "Installed"], selection: $channel)
+            versionList
+        }
+    }
+
+    private var launchPanel: some View {
+        VStack(spacing: M3.Space.s) {
+            Button { model.backend?.showAccounts(accountAnchor) } label: {
+                VStack(spacing: M3.Space.s) {
+                    Image(systemName: "person.crop.square.fill").font(.system(size: 48))
+                    Text(model.account ?? "Add account").font(M3.TypeScale.titleMedium).lineLimit(1)
+                }
+                .foregroundColor(M3.Color.onSurface)
+            }
             .background(Anchor(view: accountAnchor))
-            Text(model.target?.title ?? "No version selected")
-                .font(M3.TypeScale.titleMedium).foregroundColor(M3.Color.onSurfaceVariant).lineLimit(1)
+            Spacer(minLength: 0)
+            Button { picking = true } label: {
+                HStack {
+                    Image(systemName: "cube.fill")
+                    Text(model.selected ?? "Select version").lineLimit(1)
+                    Spacer()
+                    Image(systemName: "chevron.up.chevron.down")
+                }
+                .font(M3.TypeScale.labelLarge)
+                .padding(M3.Space.m)
+                .foregroundColor(M3.Color.onSurface)
+                .background(RoundedRectangle(cornerRadius: 12).fill(M3.Color.surfaceContainer))
+            }
+            .sheet(isPresented: $picking) {
+                versions.padding(M3.Space.l).background(M3.Color.surface.ignoresSafeArea())
+                    .presentationDetents([.large])
+            }
+            if unsupported {
+                Text("Not supported yet (needs SDL3). Pick 26.2.")
+                    .font(M3.TypeScale.bodyMedium).multilineTextAlignment(.center)
+                    .foregroundColor(.red)
+            }
             if model.busy {
                 M3WavyProgress(value: model.progress)
-                Text(model.status).font(M3.TypeScale.bodyMedium).foregroundColor(M3.Color.onSurfaceVariant).lineLimit(2)
+                Text(model.status).font(M3.TypeScale.bodyMedium).lineLimit(2)
             }
-            Button { model.play() } label: {
-                Label(model.busy ? "Downloading" : "Play", systemImage: "play.fill")
+            Button {
+                if let v = model.selected {
+                    if model.profiles.contains(v) { model.backend?.playProfile(v) } else { model.backend?.play(v) }
+                }
+            } label: {
+                Label(model.busy ? "Downloading" : "Launch game", systemImage: "play.fill")
             }
-            .buttonStyle(M3ButtonStyle(height: 64))
-            .disabled(model.busy || model.target == nil)
-            .opacity(model.target == nil ? 0.38 : 1)
+            .buttonStyle(M3ButtonStyle(height: 56))
+            .disabled(model.busy || model.selected == nil || unsupported)
+            .opacity(model.selected == nil || unsupported ? 0.38 : 1)
         }
-        .padding(M3.Space.m)
-        .background(RoundedRectangle(cornerRadius: M3.Shape.extraLarge, style: .continuous)
-            .fill(M3.Color.surfaceContainerHigh))
+    }
+
+    private var versionList: some View {
+        ScrollView {
+            LazyVStack(spacing: 2) {
+                ForEach(shown) { v in row(v) }
+                if model.loadFailed {
+                    Button("Couldn't load versions. Retry") { model.load() }.buttonStyle(M3ButtonStyle())
+                }
+            }
+        }
+        .frame(maxHeight: .infinity)
+    }
+
+    private func row(_ v: MCVersion) -> some View {
+        let on = v.id == model.selected
+        let big = M3.Shape.extraLarge, little = M3.Shape.extraSmall
+        let top = on || v.id == shown.first?.id ? big : little
+        let bottom = on || v.id == shown.last?.id ? big : little
+        return Button { withAnimation(M3.Motion.spatialDefault) { model.selected = v.id }; picking = false } label: {
+            HStack {
+                Text(v.id).font(M3.TypeScale.titleMedium)
+                Spacer()
+                if on { Image(systemName: "checkmark.circle.fill") }
+            }
+            .padding(.horizontal, M3.Space.xl)
+            .frame(minHeight: 64)
+            .foregroundColor(on ? M3.Color.onPrimaryContainer : M3.Color.onSurface)
+            .background(SegmentShape(top: top, bottom: bottom)
+                .fill(on ? M3.Color.primaryContainer : M3.Color.surfaceContainer))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// Rounded rectangle with independent, animatable top and bottom radii.
+private struct SegmentShape: Shape {
+    var top: CGFloat
+    var bottom: CGFloat
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(top, bottom) }
+        set { top = newValue.first; bottom = newValue.second }
+    }
+    func path(in r: CGRect) -> Path {
+        let t = min(max(top, 0), r.height / 2), b = min(max(bottom, 0), r.height / 2)
+        var p = Path()
+        p.move(to: CGPoint(x: r.minX, y: r.minY + t))
+        p.addQuadCurve(to: CGPoint(x: r.minX + t, y: r.minY), control: CGPoint(x: r.minX, y: r.minY))
+        p.addLine(to: CGPoint(x: r.maxX - t, y: r.minY))
+        p.addQuadCurve(to: CGPoint(x: r.maxX, y: r.minY + t), control: CGPoint(x: r.maxX, y: r.minY))
+        p.addLine(to: CGPoint(x: r.maxX, y: r.maxY - b))
+        p.addQuadCurve(to: CGPoint(x: r.maxX - b, y: r.maxY), control: CGPoint(x: r.maxX, y: r.maxY))
+        p.addLine(to: CGPoint(x: r.minX + b, y: r.maxY))
+        p.addQuadCurve(to: CGPoint(x: r.minX, y: r.maxY - b), control: CGPoint(x: r.minX, y: r.maxY))
+        p.closeSubpath()
+        return p
     }
 }
 
@@ -217,6 +249,6 @@ public final class BLUIFactory: NSObject {
     @objc(controller:)
     public static func controller(_ backend: AnyObject) -> UIViewController {
         let b = backend as! BLBackend
-        return UIHostingController(rootView: LauncherShell(model: LauncherModel(backend: b)))
+        return UIHostingController(rootView: HomeView(model: HomeModel(backend: b)))
     }
 }
