@@ -1,0 +1,107 @@
+name: Build SDL3 test (PR 357)
+on: workflow_dispatch
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: kit
+
+      - uses: actions/checkout@v5
+        with:
+          repository: AngelAuraMC/Amethyst-iOS
+          ref: refs/pull/357/head
+          submodules: recursive
+          path: src
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: zulu
+          java-version: '8'
+
+      - name: Select Xcode (iOS 26 SDK)
+        run: sudo xcode-select -s /Applications/Xcode_26.3.app
+
+      - name: Install tools
+        run: brew install ldid make
+
+      - uses: actions/checkout@v5
+        with:
+          repository: java-native-access/jna
+          ref: '5.19.1'
+          path: jna
+
+      # Kept in its own folder: overwriting the old libjnidispatch would break older Minecraft.
+      - name: Build JNA 5.19.1 for iOS
+        run: |
+          brew install autoconf automake libtool
+          (cd jna && bash ../kit/jna/build_ios.sh)
+          mkdir -p src/Natives/resources/Frameworks/jna519
+          cp jna/build_ios/libjnidispatch.dylib src/Natives/resources/Frameworks/jna519/
+          echo '--- where the core loads JNA ---'
+          grep -rnI -e jnidispatch -e 'jna.boot' src/Natives src/JavaApp src/Makefile | head -30 || true
+
+      - name: Patch sources
+        working-directory: src
+        run: |
+          sed -i '' 's/v.hasPrefix("26.")/v.hasPrefix("disabled")/' ../kit/swift/Home.swift
+          python3 ../kit/patch.py
+          python3 ../kit/ely.py
+          python3 ../kit/m3e.py
+          xcrun -sdk iphoneos clang -arch arm64 -miphoneos-version-min=14.0 -dynamiclib \
+            -install_name @rpath/librender_blank.dylib ../kit/renderers/blank.c \
+            -o Natives/resources/Frameworks/librender_blank.dylib
+          find ../kit/renderers -name 'librender_*.dylib' -exec cp {} Natives/resources/Frameworks/ \;
+
+      - name: Build SwiftUI layer
+        working-directory: src
+        run: |
+          xcrun -sdk iphoneos swiftc -target arm64-apple-ios16.0 -O -emit-library -parse-as-library \
+            -module-name BlankUI -import-objc-header ../kit/swift/BLBridge.h \
+            -Xlinker -install_name -Xlinker @rpath/libBlankUI.dylib \
+            -o Natives/resources/Frameworks/libBlankUI.dylib ../kit/swift/*.swift
+
+      - name: Download authlib-injector
+        working-directory: src
+        run: |
+          url=$(curl -fsSL https://authlib-injector.yushi.moe/artifact/latest.json |
+            python3 -c 'import json,sys; print(json.load(sys.stdin)["download_url"])')
+          curl -fL --retry 3 -o JavaApp/libs/others/authlib-injector.jar "$url"
+          unzip -tq JavaApp/libs/others/authlib-injector.jar
+
+      # JavaApp's Makefile is not parallel-safe: javac jobs overwrite each other's class files.
+      - name: Build Java sources serially
+        working-directory: src
+        run: |
+          sed -i '' 's/-C JavaApp -j$(JOBS)/-C JavaApp -j1/' Makefile
+          grep -n -e '-C JavaApp -j1' Makefile
+
+      # No top-level -j: the first failing target stops the build, so its error is at the end.
+      - name: Build IPA
+        working-directory: src
+        shell: bash
+        run: |
+          gmake package PLATFORM=2 BOOTJDK="$JAVA_HOME/bin" \
+            SDKPATH="$(xcrun --sdk iphoneos --show-sdk-path)" 2>&1 | tee ../build.log
+
+      - name: Show errors
+        if: failure()
+        run: |
+          [ -f build.log ] || exit 0
+          grep -nE 'error:|error generating|\*\*\*|Undefined symbols' build.log | head -50 || true
+          echo '----- last 60 lines -----'
+          tail -n 60 build.log
+
+      - uses: actions/upload-artifact@v6
+        if: failure()
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: BlankLauncher
+          path: src/artifacts/*.ipa
