@@ -132,8 +132,8 @@ sub(AL, '- (void)actionLoginLocal:(UIView *)sender {', '''- (void)actionLoginEly
 - (void)actionLoginLocal:(UIView *)sender {''')
 # Remove the offline option from the sheet.
 # Play requires an offline or Ely.by account plus one verified Microsoft owner.
-sub(NC, '    [self setInteractionEnabled:NO forDownloading:YES];\n\n    NSString *versionId', '''    if (!([BaseAuthenticator.current isKindOfClass:ElyAuthenticator.class] || [BaseAuthenticator.current isKindOfClass:LocalAuthenticator.class]) || !ElyAuthenticator.ownsGame) {
-        showDialog(@"Sign in required", @"1. Sign in once with a Microsoft account that owns Minecraft.\\n2. Then pick an offline or Ely.by account.");
+sub(NC, '    [self setInteractionEnabled:NO forDownloading:YES];\n\n    NSString *versionId', '''    if (![BaseAuthenticator.current isKindOfClass:MicrosoftAuthenticator.class] && !ElyAuthenticator.ownsGame) {
+        showDialog(@"Sign in required", @"To use an offline or Ely.by account, first sign in once with a Microsoft account that owns Minecraft.");
         return;
     }
 
