@@ -222,6 +222,7 @@ void BLShowHome(UIWindow *window) {
     return [NSString stringWithFormat:@"%s/instances/%@/%@/mods", (getenv("POJAV_HOME") ?: getenv("AME_HOME")),
         getPrefObject(@"general.game_directory"), [PLProfiles resolveKeyForCurrentProfile:@"gameDir"]].stringByStandardizingPath;
 }
+- (NSString *)gameDirectory { return [[self modDirectory] stringByDeletingLastPathComponent]; }
 - (NSArray<NSString *> *)modNames {
     NSArray *all = [NSFileManager.defaultManager contentsOfDirectoryAtPath:[self modDirectory] error:nil] ?: @[];
     return [[all filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"self ENDSWITH '.jar'"]]
