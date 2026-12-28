@@ -152,7 +152,7 @@ jobs:
             echo "--- signing identity of the main app, for comparison ---"
             codesign -dv "$app" 2>&1 | grep -i "Authority\|TeamIdentifier" || true
             echo "--- undefined symbols the dylib needs (first 30) ---"
-            nm -u "$lib" 2>/dev/null | head -30
+            nm -u "$lib" 2>/dev/null | head -30 || true
           fi
 
       - name: Check app icon
