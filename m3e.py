@@ -43,10 +43,24 @@ sub(J, '        margv[++margc] = [NSString stringWithFormat:@"-Dorg.lwjgl.opengl
         if ([NSFileManager.defaultManager fileExistsAtPath:userLib]) {
             glPath = userLib;
             if (!dlopen("@rpath/libMoltenVK.dylib", RTLD_NOW | RTLD_GLOBAL)) NSLog(@"[Renderer] MoltenVK: %s", dlerror());
+            // Libraries the renderer depends on; two passes in case they depend on each other.
+            NSString *libDir = userLib.stringByDeletingLastPathComponent;
+            for (int pass = 0; pass < 2; pass++) {
+                for (NSString *dep in [NSFileManager.defaultManager contentsOfDirectoryAtPath:libDir error:nil]) {
+                    if (![dep hasSuffix:@".dylib"] || [dep hasPrefix:@"librender_"]) continue;
+                    if (!dlopen([libDir stringByAppendingPathComponent:dep].UTF8String, RTLD_NOW | RTLD_GLOBAL) && pass)
+                        NSLog(@"[Renderer] dependency %@: %s", dep, dlerror());
+                }
+            }
             if (!dlopen(userLib.UTF8String, RTLD_GLOBAL)) NSLog(@"[Renderer] cannot load %@: %s", userLib, dlerror());
         }
         margv[++margc] = [NSString stringWithFormat:@"-Dorg.lwjgl.opengl.libname=%@", glPath].UTF8String;
 """)
+
+# The Java importer reuses the upstream extractor, which assumes the classic screen is on top.
+R = 'Natives/LauncherPrefManageJREViewController.m'
+sub(R, '    UISplitViewController *splitVC = (id)currentVC();\n    LauncherNavigationController *nav = (id)splitVC.viewControllers[1];\n    if (![nav.topViewController',
+       '    UISplitViewController *splitVC = (id)currentVC();\n    if (![splitVC isKindOfClass:UISplitViewController.class]) return nil;\n    LauncherNavigationController *nav = (id)splitVC.viewControllers[1];\n    if (![nav.topViewController')
 
 # This branch sets POJAV_HOME; AME_HOME (used by patch.py and ely.py) only exists on upstream main.
 sources = glob.glob('Natives/**/*.m', recursive=True)
