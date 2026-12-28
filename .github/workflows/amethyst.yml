@@ -61,6 +61,9 @@ jobs:
           python3 ../kit/plugin_validate.py
           python3 ../kit/ely.py
           python3 ../kit/m3e.py
+          echo '--- JIT/TXM code before patch ---'
+          grep -rnE 'TXM|JIT26|DeviceGetJITFlags' Natives --include=*.m --include=*.h --include=*.c || true
+          python3 ../kit/txm_fix.py
           xcrun -sdk iphoneos clang -arch arm64 -miphoneos-version-min=14.0 -dynamiclib \
             -install_name @rpath/librender_blank.dylib ../kit/renderers/blank.c \
             -o Natives/resources/Frameworks/librender_blank.dylib
