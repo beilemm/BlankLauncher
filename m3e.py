@@ -49,7 +49,10 @@ sub(J, '        margv[++margc] = [NSString stringWithFormat:@"-Dorg.lwjgl.opengl
 """)
 
 # This branch sets POJAV_HOME; AME_HOME (used by patch.py and ely.py) only exists on upstream main.
-for f in glob.glob('Natives/**/*.m', recursive=True):
+sources = glob.glob('Natives/**/*.m', recursive=True)
+pojav = any('setenv("POJAV_HOME"' in open(f, encoding='utf-8', errors='replace').read() for f in sources)
+print('home variable:', 'POJAV_HOME' if pojav else 'AME_HOME')
+for f in sources if pojav else []:
     s = open(f, encoding='utf-8').read()
     if 'getenv("AME_HOME")' in s:
         open(f, 'w', encoding='utf-8').write(s.replace('getenv("AME_HOME")', 'getenv("POJAV_HOME")'))
