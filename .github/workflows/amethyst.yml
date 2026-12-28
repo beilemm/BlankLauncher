@@ -12,9 +12,8 @@ jobs:
       - uses: actions/checkout@v5
         with:
           repository: AngelAuraMC/Amethyst-iOS
-          # PR #357 (SDL3, needed by Minecraft 26.3 and newer).
-          # If it fails, go back to PR #293: 67f7537f892a4966df3fb289e68f0bac461dbdec
-          ref: f1ea923279344b92e4206c4fa4650b42615f1c5c
+          # PR #293, without SDL3: Minecraft up to 26.2 only.
+          ref: 67f7537f892a4966df3fb289e68f0bac461dbdec
           submodules: recursive
           path: src
 
@@ -64,10 +63,6 @@ jobs:
           python3 ../kit/plugin_validate.py
           python3 ../kit/ely.py
           python3 ../kit/m3e.py
-          # PR #357 misses TXM on iOS 27, which ends in SIGBUS at JVM start.
-          python3 ../kit/txm_fix.py
-          # PR #357 points the app icon at a set its Makefile never compiles, so the icon is blank.
-          sed -i '' 's/AppIcon-BetterLauncher/AppIcon-Light/g' Natives/Info.plist
           echo '--- JIT/TXM code before patch ---'
           grep -rnE 'TXM|JIT26|DeviceGetJITFlags' Natives --include=*.m --include=*.h --include=*.c || true
           xcrun -sdk iphoneos clang -arch arm64 -miphoneos-version-min=14.0 -dynamiclib \
