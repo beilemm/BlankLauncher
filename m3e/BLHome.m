@@ -1,4 +1,6 @@
 #import <dlfcn.h>
+#import <mach-o/fat.h>
+#import <mach-o/loader.h>
 #import "BLHome.h"
 #import "AccountListViewController.h"
 #import "LauncherMenuViewController.h"
@@ -10,72 +12,20 @@
 #import "installer/FabricInstallViewController.h"
 #import "installer/modpack/ModrinthAPI.h"
 #import "LauncherPrefManageJREViewController.h"
+#import "LauncherPrefGameDirViewController.h"
 #import "UnzipKit.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import "utils.h"
 
 @interface BLHomeViewController () <UIDocumentPickerDelegate>
 @property(nonatomic) NSString *importExtension;
+@property(nonatomic) NSProgress *javaProgress;
 @end
 
-// Zalith-style settings: category rail on the left, the classic preferences on the right.
-@interface BLSettingsViewController : UIViewController
-@property(nonatomic, copy) void (^open)(NSInteger screen);
-@end
-
-@implementation BLSettingsViewController
-- (void)viewDidLoad {
-    [super viewDidLoad];
-    self.view.backgroundColor = UIColor.systemBackgroundColor;
-    UIStackView *rail = [UIStackView new];
-    rail.axis = UILayoutConstraintAxisVertical;
-    rail.spacing = 6;
-    rail.translatesAutoresizingMaskIntoConstraints = NO;
-    NSArray *items = @[@[@"Home", @"house", @-1], @[@"Settings", @"gearshape.fill", @0],
-                       @[@"Controls", @"gamecontroller", @2], @[@"Mods", @"arrow.down.circle", @3]];
-    for (NSArray *item in items) {
-        UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
-        [b setTitle:[@"  " stringByAppendingString:item[0]] forState:UIControlStateNormal];
-        [b setImage:[UIImage systemImageNamed:item[1]] forState:UIControlStateNormal];
-        b.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
-        b.tag = [item[2] integerValue];
-        if (b.tag == 0) b.backgroundColor = UIColor.secondarySystemBackgroundColor;
-        b.layer.cornerRadius = 12;
-        [b addTarget:self action:@selector(tap:) forControlEvents:UIControlEventTouchUpInside];
-        [b.heightAnchor constraintEqualToConstant:44].active = YES;
-        [rail addArrangedSubview:b];
-    }
-    UINavigationController *content = [[UINavigationController alloc]
-        initWithRootViewController:[NSClassFromString(@"LauncherPreferencesViewController") new]];
-    [self addChildViewController:content];
-    content.view.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.view addSubview:rail];
-    [self.view addSubview:content.view];
-    [content didMoveToParentViewController:self];
-    UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
-    [NSLayoutConstraint activateConstraints:@[
-        [rail.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:8],
-        [rail.topAnchor constraintEqualToAnchor:safe.topAnchor constant:8],
-        [rail.widthAnchor constraintEqualToConstant:130],
-        [content.view.leadingAnchor constraintEqualToAnchor:rail.trailingAnchor constant:8],
-        [content.view.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [content.view.topAnchor constraintEqualToAnchor:self.view.topAnchor],
-        [content.view.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor]]];
-}
-- (void)viewWillAppear:(BOOL)animated {
-    [super viewWillAppear:animated];
-    [self.navigationController setNavigationBarHidden:YES animated:animated];
-    [self.navigationController setToolbarHidden:YES animated:animated];
-}
-- (void)tap:(UIButton *)sender {
-    NSInteger screen = sender.tag;
-    if (screen == 0) return;
-    void (^open)(NSInteger) = self.open;
-    UINavigationController *nav = self.navigationController;
-    [nav popViewControllerAnimated:NO];
-    [nav setNavigationBarHidden:NO animated:NO];
-    if (screen > 0 && open) open(screen);
-}
+// Implemented upstream; used to install an imported runtime.
+@interface LauncherPrefManageJREViewController (BLExtract)
++ (NSString *)extractTarXZ:(NSString *)inPath to:(NSString *)outPath progress:(NSProgress *)progress
+    fileProgress:(NSProgress *)fileProgress fileCallback:(void(^)(NSString *name))fileCallback;
 @end
 
 void BLShowHome(UIWindow *window) {
@@ -90,6 +40,41 @@ void BLShowHome(UIWindow *window) {
         }
         [(UINavigationController *)detail setViewControllers:@[[BLHomeViewController new]] animated:NO];
     });
+}
+
+// dyld only loads arm64 binaries built for iOS; macOS or Android natives are rejected here.
+static BOOL BLIsIOSLibrary(NSData *data) {
+    const uint8_t *bytes = data.bytes;
+    size_t start = 0, length = data.length;
+    if (length < sizeof(struct fat_header)) return NO;
+    const struct fat_header *fat = (const void *)bytes;
+    if (OSSwapBigToHostInt32(fat->magic) == FAT_MAGIC) {
+        const struct fat_arch *arch = (const void *)(fat + 1);
+        uint32_t count = OSSwapBigToHostInt32(fat->nfat_arch);
+        BOOL found = NO;
+        for (uint32_t i = 0; i < count && sizeof(*fat) + (i + 1) * sizeof(*arch) <= data.length; i++) {
+            if (OSSwapBigToHostInt32(arch[i].cputype) != CPU_TYPE_ARM64) continue;
+            start = OSSwapBigToHostInt32(arch[i].offset);
+            found = YES;
+            break;
+        }
+        if (!found || start >= data.length) return NO;
+        length = data.length - start;
+    }
+    if (length < sizeof(struct mach_header_64)) return NO;
+    const struct mach_header_64 *header = (const void *)(bytes + start);
+    if (header->magic != MH_MAGIC_64 || header->cputype != CPU_TYPE_ARM64) return NO;
+    size_t offset = sizeof(*header);
+    for (uint32_t i = 0; i < header->ncmds && offset + sizeof(struct load_command) <= length; i++) {
+        const struct load_command *command = (const void *)(bytes + start + offset);
+        if (command->cmdsize < sizeof(*command) || offset + command->cmdsize > length) break;
+        if (command->cmd == LC_VERSION_MIN_IPHONEOS) return YES;
+        if (command->cmd == LC_BUILD_VERSION && command->cmdsize >= sizeof(struct build_version_command)) {
+            return ((const struct build_version_command *)command)->platform == PLATFORM_IOS;
+        }
+        offset += command->cmdsize;
+    }
+    return NO;
 }
 
 @implementation BLHomeViewController
@@ -222,6 +207,14 @@ void BLShowHome(UIWindow *window) {
     return profile[@"lastVersionId"] ?: @"";
 }
 
+// Ids look like "26.3", "26.4.1" or "fabric-loader-0.20.1-26.3-pre1".
+- (BOOL)needsSDL3:(NSString *)version {
+    NSRegularExpression *regex = [NSRegularExpression regularExpressionWithPattern:@"(?<![\\d.])(2[6-9])\\.(\\d+)" options:0 error:nil];
+    NSTextCheckingResult *match = [regex firstMatchInString:version options:0 range:NSMakeRange(0, version.length)];
+    if (!match) return NO;
+    int major = [version substringWithRange:[match rangeAtIndex:1]].intValue;
+    return major > 26 || [version substringWithRange:[match rangeAtIndex:2]].intValue >= 3;
+}
 - (void)playProfile:(NSString *)name {
     if ([self task]) return;
     if (!BaseAuthenticator.current) {
@@ -230,6 +223,10 @@ void BLShowHome(UIWindow *window) {
     }
     PLProfiles *profiles = PLProfiles.current;
     if (!profiles.profiles[name]) return;
+    if ([self needsSDL3:[self versionOfProfile:name]]) {
+        showDialog(@"Not supported", @"Minecraft 26.3 and newer need SDL3, which this build does not include. Pick 26.2 or older.");
+        return;
+    }
     // The Renderer screen is the single source of truth, so drop any per-profile override.
     [profiles.profiles[name] removeObjectForKey:@"renderer"];
     [self ensureRenderer];
@@ -274,7 +271,11 @@ void BLShowHome(UIWindow *window) {
 }
 
 // Reuses the classic modpack installer: it listens for the InstallModpack notification.
-- (void)installModpack:(NSString *)projectID title:(NSString *)title {
+- (NSString *)skinName {
+    if ([BaseAuthenticator.current isKindOfClass:MicrosoftAuthenticator.class]) return [self accountName] ?: @"MHF_Steve";
+    return @"MHF_Steve";
+}
+- (void)installModpack:(NSString *)projectID title:(NSString *)title url:(NSString *)url {
     if ([self task]) return;
     NSMutableDictionary *item = [@{@"apiSource": @1, @"isModpack": @YES, @"id": projectID, @"title": title} mutableCopy];
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
@@ -285,7 +286,12 @@ void BLShowHome(UIWindow *window) {
                 showDialog(@"Modpack", api.lastError.localizedDescription ?: @"No downloadable file.");
                 return;
             }
-            [api installModpackFromDetail:item atIndex:0];
+            NSUInteger index = [item[@"versionUrls"] indexOfObject:url];
+            if (index == NSNotFound) {
+                showDialog(@"Modpack", @"That version has no downloadable file.");
+                return;
+            }
+            [api installModpackFromDetail:item atIndex:index];
         });
     });
 }
@@ -341,21 +347,27 @@ void BLShowHome(UIWindow *window) {
     [self presentViewController:picker animated:YES completion:nil];
 }
 - (void)documentPicker:(UIDocumentPickerViewController *)picker didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    if ([self.importExtension isEqualToString:@"xz"]) {
+        if (urls.firstObject) [self installJava:urls.firstObject];
+        return;
+    }
     if ([self.importExtension isEqualToString:@"zip"]) {
         NSUInteger worlds = 0;
         for (NSURL *url in urls) if ([self importWorld:url]) worlds++;
         showDialog(@"Import", [NSString stringWithFormat:@"%lu of %lu world(s) imported.", (unsigned long)worlds, (unsigned long)urls.count]);
         return;
     }
-    BOOL dylib = [self.importExtension isEqualToString:@"dylib"];
-    NSString *dir = dylib ? [NSString stringWithFormat:@"%s/renderers", (getenv("POJAV_HOME") ?: getenv("AME_HOME"))] : [self modDirectory];
+    if ([self.importExtension isEqualToString:@"dylib"]) {
+        [self importRenderers:urls];
+        return;
+    }
+    NSString *dir = [self modDirectory];
     NSFileManager *fm = NSFileManager.defaultManager;
     [fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
     NSUInteger count = 0;
     for (NSURL *url in urls) {
         NSString *name = url.lastPathComponent;
         if (![name.pathExtension.lowercaseString isEqualToString:self.importExtension]) continue;
-        if (dylib && ![name hasPrefix:@"librender_"]) name = [@"librender_" stringByAppendingString:name];
         NSString *target = [dir stringByAppendingPathComponent:name];
         [fm removeItemAtPath:target error:nil];
         if ([fm copyItemAtURL:url toURL:[NSURL fileURLWithPath:target] error:nil]) count++;
@@ -363,26 +375,206 @@ void BLShowHome(UIWindow *window) {
     showDialog(@"Import", [NSString stringWithFormat:@"%lu .%@ file(s) imported.", (unsigned long)count, self.importExtension]);
 }
 
+#pragma mark Renderers
+
+- (NSString *)rendererDirectory {
+    return [NSString stringWithFormat:@"%s/renderers", getenv("POJAV_HOME") ?: getenv("AME_HOME")];
+}
+// Takes .dylib files, or .jar/.zip archives with natives inside. In an archive the renderer is the
+// library named librender_*, or the only one; otherwise the player picks it. The rest are dependencies.
+- (void)importRenderers:(NSArray<NSURL *> *)urls {
+    NSMutableDictionary<NSString *, NSData *> *direct = [NSMutableDictionary new];
+    NSMutableDictionary<NSString *, NSData *> *packed = [NSMutableDictionary new];
+    NSMutableArray<NSString *> *skipped = [NSMutableArray new];
+    for (NSURL *url in urls) {
+        NSString *extension = url.pathExtension.lowercaseString;
+        if ([extension isEqualToString:@"dylib"]) {
+            NSData *data = [NSData dataWithContentsOfURL:url];
+            if (BLIsIOSLibrary(data)) direct[url.lastPathComponent] = data;
+            else [skipped addObject:url.lastPathComponent];
+        } else if ([extension isEqualToString:@"jar"] || [extension isEqualToString:@"zip"]) {
+            UZKArchive *archive = [[UZKArchive alloc] initWithURL:url error:nil];
+            for (NSString *entry in [archive listFilenames:nil]) {
+                if (![entry.pathExtension.lowercaseString isEqualToString:@"dylib"]) continue;
+                NSData *data = [archive extractDataFromFile:entry error:nil];
+                // Only the file name is used, so an entry cannot escape the renderers folder.
+                if (BLIsIOSLibrary(data)) packed[entry.lastPathComponent] = data;
+                else [skipped addObject:entry];
+            }
+        }
+    }
+
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *dir = [self rendererDirectory];
+    [fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+    NSString *(^prefixed)(NSString *) = ^NSString *(NSString *name) {
+        return [name hasPrefix:@"librender_"] ? name : [@"librender_" stringByAppendingString:name];
+    };
+    void (^save)(NSData *, NSString *) = ^(NSData *data, NSString *name) {
+        // A new file, not an in-place overwrite, so a rebuilt library is read fresh.
+        NSString *target = [dir stringByAppendingPathComponent:name];
+        [fm removeItemAtPath:target error:nil];
+        [data writeToFile:target atomically:YES];
+    };
+    for (NSString *name in direct) save(direct[name], prefixed(name));
+
+    BOOL named = NO;
+    for (NSString *name in packed) named = named || [name hasPrefix:@"librender_"];
+    BOOL ask = !named && packed.count > 1;
+    for (NSString *name in packed) save(packed[name], !named && packed.count == 1 ? prefixed(name) : name);
+
+    NSString *summary = [NSString stringWithFormat:@"%lu library file(s) imported.",
+        (unsigned long)(direct.count + packed.count)];
+    if (skipped.count) {
+        summary = [summary stringByAppendingFormat:@"\n\nSkipped, not iOS arm64:\n%@", [skipped componentsJoinedByString:@"\n"]];
+    }
+    if (direct.count + packed.count == 0 && !skipped.count) summary = @"No .dylib found in the selected files.";
+    if (!ask) {
+        showDialog(@"Renderer", summary);
+        return;
+    }
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Which library is the renderer?"
+        message:summary preferredStyle:UIAlertControllerStyleAlert];
+    for (NSString *name in [packed.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
+        [alert addAction:[UIAlertAction actionWithTitle:name style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            NSString *target = [dir stringByAppendingPathComponent:prefixed(name)];
+            [fm removeItemAtPath:target error:nil];
+            [fm moveItemAtPath:[dir stringByAppendingPathComponent:name] toPath:target error:nil];
+        }]];
+    }
+    [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    // Wait for the document picker to finish closing.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.7 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [self presentViewController:alert animated:YES completion:nil];
+    });
+}
+
 - (void)openClassic:(NSInteger)screen {
     UINavigationController *nav = self.navigationController;
-    if (screen == 0) {
-        BLSettingsViewController *settings = [BLSettingsViewController new];
-        __weak BLHomeViewController *weakSelf = self;
-        settings.open = ^(NSInteger next) { [weakSelf openClassic:next]; };
-        [nav pushViewController:settings animated:YES];
-    } else if (screen == 1) {
+    if (screen == 1) {
         [nav pushViewController:[NSClassFromString(@"LauncherProfilesViewController") new] animated:YES];
     } else if (screen == 2) {
         [nav performSelector:NSSelectorFromString(@"enterCustomControls")];
     } else if (screen == 3) {
         [nav performSelector:NSSelectorFromString(@"enterModInstaller")];
-    } else if (screen == 5) {
-        [nav pushViewController:[LauncherPrefManageJREViewController new] animated:YES];
-    } else if (screen == 4) {
-        // This screen closes itself by dismissing its own navigation controller.
-        UINavigationController *sheet = [[UINavigationController alloc] initWithRootViewController:[FabricInstallViewController new]];
+    } else if (screen == 6) {
+        [nav pushViewController:[LauncherPrefGameDirViewController new] animated:YES];
+    } else if (screen == 4 || screen == 5) {
+        // Both screens close themselves by dismissing their own navigation controller.
+        UIViewController *vc = screen == 4 ? [FabricInstallViewController new]
+            : [NSClassFromString(@"LauncherPrefContCfgViewController") new];
+        UINavigationController *sheet = [[UINavigationController alloc] initWithRootViewController:vc];
         sheet.modalPresentationStyle = UIModalPresentationFormSheet;
+        sheet.modalInPresentation = screen == 5;
         [self presentViewController:sheet animated:YES completion:nil];
     }
+}
+
+#pragma mark Java runtimes
+
+- (NSString *)externalJavaDirectory {
+    return [NSString stringWithFormat:@"%s/java_runtimes", getenv("POJAV_HOME") ?: getenv("AME_HOME")];
+}
+// Reads a value such as JAVA_VERSION="21.0.1" from the runtime's release file.
+- (NSString *)releaseValue:(NSString *)key at:(NSString *)runtime {
+    NSString *content = [NSString stringWithContentsOfFile:[runtime stringByAppendingPathComponent:@"release"]
+        encoding:NSUTF8StringEncoding error:nil];
+    for (NSString *line in [content componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet]) {
+        NSArray<NSString *> *parts = [line componentsSeparatedByString:@"\""];
+        if (parts.count > 2 && [parts[0] isEqualToString:[key stringByAppendingString:@"="]]) return parts[1];
+    }
+    return nil;
+}
+- (NSString *)majorOf:(NSString *)version {
+    if ([version hasPrefix:@"1.8"]) return @"8";
+    return [NSString stringWithFormat:@"%d", version.intValue];
+}
+- (NSArray<NSDictionary<NSString *, NSString *> *> *)javaRuntimes {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSDictionary *pref = getPrefObject(@"java.java_homes");
+    NSMutableArray *list = [NSMutableArray new];
+    NSString *internalDir = [NSBundle.mainBundle.bundlePath stringByAppendingPathComponent:@"java_runtimes"];
+    for (NSString *dir in @[internalDir, [self externalJavaDirectory]]) {
+        BOOL internal = [dir isEqualToString:internalDir];
+        for (NSString *name in [fm contentsOfDirectoryAtPath:dir error:nil]) {
+            NSString *path = [dir stringByAppendingPathComponent:name];
+            if ([fm fileExistsAtPath:[path stringByAppendingPathComponent:@".installing"]]) continue;
+            NSString *version = [self releaseValue:@"JAVA_VERSION" at:path];
+            if (!version) continue;
+            NSString *major = [self majorOf:version];
+            BOOL selected = [pref[major] isEqualToString:internal ? @"internal" : name];
+            [list addObject:@{@"name": name, @"version": version, @"major": major,
+                @"internal": internal ? @"1" : @"0", @"selected": selected ? @"1" : @"0"}];
+        }
+    }
+    return list;
+}
+// Also makes it the default for new (or old) Minecraft, so the choice takes effect at launch.
+- (void)selectJava:(NSString *)name major:(NSString *)major {
+    NSMutableDictionary *pref = [getPrefObject(@"java.java_homes") mutableCopy];
+    NSMutableDictionary *defaults = [pref[@"0"] mutableCopy];
+    pref[major] = name;
+    defaults[major.intValue >= 17 ? @"1_17_newer" : @"1_16_5_older"] = major;
+    pref[@"0"] = defaults;
+    setPrefObject(@"java.java_homes", pref);
+}
+- (void)deleteJava:(NSString *)name {
+    if (self.javaProgress || name.length == 0 || [name hasPrefix:@"."] || [name containsString:@"/"]) return;
+    [NSFileManager.defaultManager removeItemAtPath:[[self externalJavaDirectory] stringByAppendingPathComponent:name] error:nil];
+    NSMutableDictionary *pref = [getPrefObject(@"java.java_homes") mutableCopy];
+    for (NSString *major in pref.allKeys) {
+        if (![major isEqualToString:@"0"] && [pref[major] isEqual:name]) [pref removeObjectForKey:major];
+    }
+    // Fall back to a bundled runtime of the same version, if there is one.
+    for (NSDictionary *runtime in [self javaRuntimes]) {
+        if ([runtime[@"internal"] isEqualToString:@"1"] && !pref[runtime[@"major"]]) pref[runtime[@"major"]] = @"internal";
+    }
+    setPrefObject(@"java.java_homes", pref);
+}
+- (NSString *)javaStatus {
+    if (!self.javaProgress) return @"";
+    return [NSString stringWithFormat:@"Installing Java: %d%%", (int)(self.javaProgress.fractionCompleted * 100)];
+}
+- (void)installJava:(NSURL *)url {
+    NSString *file = url.lastPathComponent;
+    if (self.javaProgress || ![file.lowercaseString hasSuffix:@".tar.xz"] || file.length <= 7) {
+        showDialog(@"Java", self.javaProgress ? @"A runtime is already being installed."
+            : @"Pick a .tar.xz Java runtime built for iOS.");
+        return;
+    }
+    NSString *name = [file substringToIndex:file.length - 7];
+    NSString *target = [[self externalJavaDirectory] stringByAppendingPathComponent:name];
+    if ([name hasPrefix:@"."] || [name isEqualToString:@"internal"]) {
+        showDialog(@"Java", @"Rename the file and try again.");
+        return;
+    }
+    if ([NSFileManager.defaultManager fileExistsAtPath:target]) {
+        showDialog(@"Java", @"That runtime is already installed. Delete it first.");
+        return;
+    }
+    unsigned long long size = [NSFileManager.defaultManager attributesOfItemAtPath:url.path error:nil].fileSize;
+    NSProgress *progress = [NSProgress progressWithTotalUnitCount:size];
+    self.javaProgress = progress;
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        [NSFileManager.defaultManager createDirectoryAtPath:target withIntermediateDirectories:YES attributes:nil error:nil];
+        NSString *error = [LauncherPrefManageJREViewController extractTarXZ:url.path to:target progress:progress
+            fileProgress:[NSProgress progressWithTotalUnitCount:0] fileCallback:^(NSString *entry) {}];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            NSString *problem = error;
+            NSString *version = [self releaseValue:@"JAVA_VERSION" at:target];
+            if (!problem && (!version || ![[self releaseValue:@"OS_ARCH" at:target] isEqualToString:@"aarch64"]
+                    || ![[self releaseValue:@"OS_NAME" at:target] isEqualToString:@"Darwin"])) {
+                problem = @"This is not an iOS (aarch64, Darwin) Java runtime.";
+            }
+            self.javaProgress = nil;
+            if (problem) {
+                [NSFileManager.defaultManager removeItemAtPath:target error:nil];
+                showDialog(@"Java", problem);
+            } else {
+                [self selectJava:name major:[self majorOf:version]];
+                showDialog(@"Java", [NSString stringWithFormat:@"Java %@ installed and selected.", version]);
+            }
+        });
+    });
 }
 @end
