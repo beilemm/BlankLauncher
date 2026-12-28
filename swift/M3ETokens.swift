@@ -11,17 +11,31 @@ enum M3 {
                                blue: CGFloat(v & 0xFF) / 255, alpha: 1)
             })
         }
-        static let primary = role(0xA63A17, 0xFFB59E)
-        static let onPrimary = role(0xFFFFFF, 0x5F1500)
-        static let primaryContainer = role(0xFFBBA8, 0x84260A)
-        static let onPrimaryContainer = role(0x5F1500, 0xFFDBD0)
-        static let secondaryContainer = role(0xE8DEF8, 0x4A4458)
-        static let onSecondaryContainer = role(0x4A4458, 0xE8DEF8)
-        static let tertiaryContainer = role(0xFFD8E4, 0x633B48)
-        static let onTertiaryContainer = role(0x633B48, 0xFFD8E4)
-        static let surface = role(0xFFF8F6, 0x1A110F)
-        static let surfaceContainer = role(0xFCEAE5, 0x271D1B)
-        static let surfaceContainerHigh = role(0xECE6F0, 0x2B2930)
+        static let names = ["Embermire", "Velvet Rose", "Mistwave", "Glacier", "Verdant Twilight", "Urban Ash", "Silent Forest Dawn", "Purple"]
+        private static let table: [[UInt32]] = [
+            [0xA63A17, 0xFFB59E, 0xFFBBA8, 0x84260A, 0xFFF8F6, 0x1A110F, 0xFCEAE5, 0x271D1B],
+            [0x8E4A5A, 0xFFB1C1, 0xFFD9DF, 0x723343, 0xFFF8F7, 0x191112, 0xFBEAEC, 0x261D1E],
+            [0x39608F, 0xA3C9FE, 0xD3E4FF, 0x1F4876, 0xF8F9FF, 0x111318, 0xECEDF4, 0x1D2024],
+            [0x00687A, 0x84D2E6, 0xABEDFF, 0x004E5C, 0xF5FAFC, 0x0F1416, 0xE9EFF1, 0x1B2022],
+            [0x4C662B, 0xB1D18A, 0xCDEDA3, 0x354E16, 0xF9FAEF, 0x12140E, 0xEEEFE3, 0x1E201A],
+            [0x5C5F62, 0xC5C6CA, 0xE1E2E6, 0x44474A, 0xFAF9FA, 0x121315, 0xEEEDEF, 0x1F2022],
+            [0x2E6A4F, 0x96D5B4, 0xB1F1CF, 0x0F5138, 0xF5FBF4, 0x0F1511, 0xE9EFE9, 0x1B211D],
+            [0x6750A4, 0xD0BCFF, 0xEADDFF, 0x4F378B, 0xFEF7FF, 0x141218, 0xF3EDF7, 0x211F26],
+        ]
+        private static var p: [UInt32] {
+            table[min(max(UserDefaults.standard.integer(forKey: "blank.theme"), 0), table.count - 1)]
+        }
+        static var primary: SwiftUI.Color { role(p[0], p[1]) }
+        static var onPrimary: SwiftUI.Color { role(0xFFFFFF, p[3]) }
+        static var primaryContainer: SwiftUI.Color { role(p[2], p[3]) }
+        static var onPrimaryContainer: SwiftUI.Color { role(p[3], p[2]) }
+        static var secondaryContainer: SwiftUI.Color { primaryContainer }
+        static var onSecondaryContainer: SwiftUI.Color { onPrimaryContainer }
+        static var tertiaryContainer: SwiftUI.Color { primaryContainer }
+        static var onTertiaryContainer: SwiftUI.Color { onPrimaryContainer }
+        static var surface: SwiftUI.Color { role(p[4], p[5]) }
+        static var surfaceContainer: SwiftUI.Color { role(p[6], p[7]) }
+        static var surfaceContainerHigh: SwiftUI.Color { surfaceContainer }
         static let onSurface = role(0x1D1B20, 0xE6E0E9)
         static let onSurfaceVariant = role(0x49454F, 0xCAC4D0)
     }

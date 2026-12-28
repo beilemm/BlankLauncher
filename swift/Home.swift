@@ -101,6 +101,7 @@ struct LauncherShell: View {
     @StateObject var model: LauncherModel
     @State private var screen = Destination.home
     @State private var peopleAnchor = UIView()
+    @AppStorage("blank.theme") private var theme = 0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -142,6 +143,7 @@ struct LauncherShell: View {
         }
         .background(M3.Color.surface.ignoresSafeArea())
         .tint(M3.Color.primary)
+        .id(theme)
     }
 
     private func icon(_ name: String, _ label: String, _ d: Destination) -> some View {

@@ -130,8 +130,22 @@ struct RendererScreen: View {
 struct SettingsScreen: View {
     @ObservedObject var model: LauncherModel
 
+    @AppStorage("blank.theme") private var theme = 0
+    @AppStorage("blank.dark") private var dark = 0
+
     var body: some View {
         M3Page(title: "Settings") {
+            SectionTitle(text: "Color theme")
+            ForEach(M3.Color.names.indices, id: \.self) { i in
+                M3Row(title: M3.Color.names[i], icon: "paintpalette.fill", selected: theme == i) { theme = i }
+            }
+            SectionTitle(text: "Dark mode")
+            M3ButtonGroup(options: ["System", "Light", "Dark"], selection: $dark)
+                .onChange(of: dark) { value in
+                    for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+                        scene.windows.forEach { $0.overrideUserInterfaceStyle = UIUserInterfaceStyle(rawValue: value) ?? .unspecified }
+                    }
+                }
             SectionTitle(text: "Memory")
             toggle("Automatic RAM", "java.auto_ram")
             if !model.flag("java.auto_ram").wrappedValue {
