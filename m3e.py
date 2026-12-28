@@ -13,8 +13,8 @@ for f in ('m3e/M3E.h', 'm3e/M3E.m', 'm3e/BLHome.h', 'm3e/BLHome.m', 'swift/BLBri
 sub('Natives/CMakeLists.txt', '  LauncherSplitViewController.m\n', '  LauncherSplitViewController.m\n  M3E.m\n  BLHome.m\n')
 
 S = 'Natives/SceneDelegate.m'
-sub(S, '#import "utils.h"\n', '#import "utils.h"\n#import "M3E.h"\n')
-sub(S, '[self.window makeKeyAndVisible];', 'M3EApply(self.window);\n    [self.window makeKeyAndVisible];')
+sub(S, '#import "utils.h"\n', '#import "utils.h"\n#import "M3E.h"\n#import "BLHome.h"\n')
+sub(S, '[self.window makeKeyAndVisible];', 'M3EApply(self.window);\n    [self.window makeKeyAndVisible];\n    BLShowHome(self.window);')
 
 N = 'Natives/LauncherNavigationController.m'
 sub(N, '#import "utils.h"\n', '#import "utils.h"\n#import "M3E.h"\n')
