@@ -224,9 +224,21 @@ static BOOL BLIsIOSLibrary(NSData *data) {
     PLProfiles *profiles = PLProfiles.current;
     if (!profiles.profiles[name]) return;
     if ([self needsSDL3:[self versionOfProfile:name]]) {
-        showDialog(@"Not supported", @"Minecraft 26.3 and newer need SDL3, which this build does not include. Pick 26.2 or older.");
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"SDL3 required"
+            message:@"Minecraft 26.3 and newer need SDL3, which this build does not include. It will probably not start."
+            preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+        [alert addAction:[UIAlertAction actionWithTitle:@"Launch anyway" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            [self launchProfile:name];
+        }]];
+        [self presentViewController:alert animated:YES completion:nil];
         return;
     }
+    [self launchProfile:name];
+}
+- (void)launchProfile:(NSString *)name {
+    if ([self task]) return;
+    PLProfiles *profiles = PLProfiles.current;
     // The Renderer screen is the single source of truth, so drop any per-profile override.
     [profiles.profiles[name] removeObjectForKey:@"renderer"];
     [self ensureRenderer];
