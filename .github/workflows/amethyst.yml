@@ -64,6 +64,10 @@ jobs:
           python3 ../kit/plugin_validate.py
           python3 ../kit/ely.py
           python3 ../kit/m3e.py
+          # PR #357 misses TXM on iOS 27, which ends in SIGBUS at JVM start.
+          python3 ../kit/txm_fix.py
+          # PR #357 points the app icon at a set its Makefile never compiles, so the icon is blank.
+          sed -i '' 's/AppIcon-BetterLauncher/AppIcon-Light/g' Natives/Info.plist
           echo '--- JIT/TXM code before patch ---'
           grep -rnE 'TXM|JIT26|DeviceGetJITFlags' Natives --include=*.m --include=*.h --include=*.c || true
           xcrun -sdk iphoneos clang -arch arm64 -miphoneos-version-min=14.0 -dynamiclib \
