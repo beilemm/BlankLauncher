@@ -11,11 +11,25 @@ static UIColor *M3EHex(uint32_t light, uint32_t dark) {
                                 blue:(v & 0xFF) / 255.0 alpha:1];
     }];
 }
-#define M3E_PRIMARY             M3EHex(0x6750A4, 0xD0BCFF)
-#define M3E_ON_PRIMARY          M3EHex(0xFFFFFF, 0x381E72)
-#define M3E_SECONDARY_CONTAINER M3EHex(0xE8DEF8, 0x4A4458)
-#define M3E_SURFACE             M3EHex(0xFEF7FF, 0x141218)
-#define M3E_SURFACE_CONTAINER   M3EHex(0xF3EDF7, 0x211F26)
+static UIColor *M3ERole(int light, int dark) {
+    static const uint32_t table[8][8] = {
+        {0xA63A17, 0xFFB59E, 0xFFBBA8, 0x84260A, 0xFFF8F6, 0x1A110F, 0xFCEAE5, 0x271D1B},
+        {0x8E4A5A, 0xFFB1C1, 0xFFD9DF, 0x723343, 0xFFF8F7, 0x191112, 0xFBEAEC, 0x261D1E},
+        {0x39608F, 0xA3C9FE, 0xD3E4FF, 0x1F4876, 0xF8F9FF, 0x111318, 0xECEDF4, 0x1D2024},
+        {0x00687A, 0x84D2E6, 0xABEDFF, 0x004E5C, 0xF5FAFC, 0x0F1416, 0xE9EFF1, 0x1B2022},
+        {0x4C662B, 0xB1D18A, 0xCDEDA3, 0x354E16, 0xF9FAEF, 0x12140E, 0xEEEFE3, 0x1E201A},
+        {0x5C5F62, 0xC5C6CA, 0xE1E2E6, 0x44474A, 0xFAF9FA, 0x121315, 0xEEEDEF, 0x1F2022},
+        {0x2E6A4F, 0x96D5B4, 0xB1F1CF, 0x0F5138, 0xF5FBF4, 0x0F1511, 0xE9EFE9, 0x1B211D},
+        {0x6750A4, 0xD0BCFF, 0xEADDFF, 0x4F378B, 0xFEF7FF, 0x141218, 0xF3EDF7, 0x211F26},
+    };
+    NSInteger i = MIN(MAX([NSUserDefaults.standardUserDefaults integerForKey:@"blank.theme"], 0), 7);
+    return M3EHex(table[i][light], table[i][dark]);
+}
+#define M3E_PRIMARY             M3ERole(0, 1)
+#define M3E_ON_PRIMARY          M3EHex(0xFFFFFF, 0x1D1B20)
+#define M3E_SECONDARY_CONTAINER M3ERole(2, 3)
+#define M3E_SURFACE             M3ERole(4, 5)
+#define M3E_SURFACE_CONTAINER   M3ERole(6, 7)
 #define M3E_ON_SURFACE          M3EHex(0x1D1B20, 0xE6E0E9)
 
 static UIFont *M3EFont(CGFloat size, UIFontWeight weight) {
@@ -196,6 +210,7 @@ void M3EApply(UIWindow *window) {
             class_getInstanceMethod(UITableViewCell.class, @selector(m3e_layoutSubviews)));
     });
     window.tintColor = M3E_PRIMARY;
+    window.overrideUserInterfaceStyle = [NSUserDefaults.standardUserDefaults integerForKey:@"blank.dark"];
 
     UINavigationBarAppearance *bar = [UINavigationBarAppearance new];
     [bar configureWithOpaqueBackground];
