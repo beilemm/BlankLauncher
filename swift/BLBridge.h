@@ -10,6 +10,11 @@
 - (void)playProfile:(nonnull NSString *)name NS_SWIFT_NAME(play(profile:));
 - (void)showAccountsFrom:(nonnull UIView *)view NS_SWIFT_NAME(showAccounts(_:));
 - (nonnull NSArray<NSString *> *)profileNames NS_SWIFT_NAME(profileNames());
+/// Selecting also applies (or removes) the isolated game folder.
+- (void)selectProfile:(nonnull NSString *)name NS_SWIFT_NAME(select(profile:));
+- (void)selectVersion:(nonnull NSString *)version NS_SWIFT_NAME(select(version:));
+- (nonnull NSString *)selectedProfile;
+- (nonnull NSString *)versionOfProfile:(nonnull NSString *)name NS_SWIFT_NAME(version(ofProfile:));
 
 - (nullable id)preferenceForKey:(nonnull NSString *)key NS_SWIFT_NAME(preference(_:));
 - (void)setPreference:(nonnull id)value forKey:(nonnull NSString *)key NS_SWIFT_NAME(setPreference(_:key:));
@@ -24,4 +29,9 @@
 /// 0 all settings, 1 profiles, 2 custom controls, 3 run a .jar, 4 install Fabric
 - (nonnull NSString *)gameDirectory NS_SWIFT_NAME(gameDirectory());
 - (void)openClassic:(NSInteger)screen NS_SWIFT_NAME(openClassic(_:));
+- (void)installModpack:(nonnull NSString *)projectID title:(nonnull NSString *)title NS_SWIFT_NAME(installModpack(id:title:));
+- (nonnull NSArray<NSString *> *)saveNames NS_SWIFT_NAME(saveNames());
+- (void)deleteSave:(nonnull NSString *)name NS_SWIFT_NAME(deleteSave(_:));
+- (nonnull NSString *)logPath NS_SWIFT_NAME(logPath());
+- (void)resetSettings;
 @end
