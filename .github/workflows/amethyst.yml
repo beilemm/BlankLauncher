@@ -118,6 +118,52 @@ jobs:
             exit 1
           fi
 
+      - name: Locate account switcher source
+        working-directory: src
+        shell: bash
+        run: |
+          echo "--- files mentioning the account switcher UI ---"
+          grep -rnl "Add account" Natives --include=*.m --include=*.h || true
+          grep -rnl "UIMenu" Natives --include=*.m --include=*.h | xargs -r grep -l "ccount" || true
+          echo "--- localization key, to trace back to its call site ---"
+          grep -rn "preference.*account\|account.*add\|addAccount" Natives --include=*.m --include=*.h -i | head -30 || true
+
+      - name: Check main screen (libBlankUI.dylib)
+        working-directory: src
+        shell: bash
+        run: |
+          app="../ipa-check/Payload/AngelAuraAmethyst.app"
+          [ -d "$app" ] || app=$(find ../ipa-check/Payload -maxdepth 1 -name '*.app' | head -1)
+          lib="$app/Frameworks/libBlankUI.dylib"
+          if [ ! -f "$lib" ]; then
+            echo "::error::libBlankUI.dylib is missing from Frameworks -> Home always falls back to the plain label screen"
+          else
+            echo "--- present, size: ---"; ls -la "$lib"
+            echo "--- code signature ---"
+            codesign -dv "$lib" 2>&1 || true
+            echo "--- signing identity of the main app, for comparison ---"
+            codesign -dv "$app" 2>&1 | grep -i "Authority\|TeamIdentifier" || true
+            echo "--- undefined symbols the dylib needs (first 30) ---"
+            nm -u "$lib" 2>/dev/null | head -30
+          fi
+
+      - name: Check app icon
+        working-directory: src
+        shell: bash
+        run: |
+          app="../ipa-check/Payload/AngelAuraAmethyst.app"
+          [ -d "$app" ] || app=$(find ../ipa-check/Payload -maxdepth 1 -name '*.app' | head -1)
+          echo "--- Info.plist icon keys ---"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIconName' "$app/Info.plist" 2>&1 || true
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIcons' "$app/Info.plist" 2>&1 || true
+          echo "--- Assets.car present? ---"
+          ls -la "$app/Assets.car" 2>&1 || echo "::warning::No Assets.car in the built app"
+          echo "--- loose AppIcon*.png present? ---"
+          find "$app" -maxdepth 1 -iname 'AppIcon*.png' -o -iname 'Icon*.png' 2>/dev/null | sed "s|^|found: |" || true
+          if command -v assetutil >/dev/null 2>&1 && [ -f "$app/Assets.car" ]; then
+            assetutil -I "$app/Assets.car" 2>&1 | grep -i -A2 'AppIcon' | head -40 || echo "AppIcon not found inside Assets.car"
+          fi
+
       - name: Show errors
         if: failure()
         run: |
