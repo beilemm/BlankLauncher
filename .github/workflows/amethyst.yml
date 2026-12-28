@@ -12,8 +12,9 @@ jobs:
       - uses: actions/checkout@v5
         with:
           repository: AngelAuraMC/Amethyst-iOS
-          # PR #293 (Java 25 + LWJGL 3.4.1): the base of working run #14.
-          ref: 67f7537f892a4966df3fb289e68f0bac461dbdec
+          # PR #357 (SDL3, needed by Minecraft 26.3 and newer).
+          # If it fails, go back to PR #293: 67f7537f892a4966df3fb289e68f0bac461dbdec
+          ref: f1ea923279344b92e4206c4fa4650b42615f1c5c
           submodules: recursive
           path: src
 
