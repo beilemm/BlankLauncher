@@ -8,6 +8,9 @@
 #import "authenticator/BaseAuthenticator.h"
 #import "ios_uikit_bridge.h"
 #import "installer/FabricInstallViewController.h"
+#import "installer/modpack/ModrinthAPI.h"
+#import "LauncherPrefManageJREViewController.h"
+#import "UnzipKit.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import "utils.h"
 
@@ -173,13 +176,50 @@ void BLShowHome(UIWindow *window) {
     [self presentViewController:vc animated:YES completion:nil];
 }
 
-- (void)playVersion:(NSString *)version {
+- (NSString *)profileForVersion:(NSString *)version {
     NSString *name = [@"Minecraft " stringByAppendingString:version];
     PLProfiles *profiles = PLProfiles.current;
     if (!profiles.profiles[name]) {
         profiles.profiles[name] = [@{@"name": name, @"lastVersionId": version} mutableCopy];
     }
-    [self playProfile:name];
+    return name;
+}
+- (void)playVersion:(NSString *)version {
+    [self playProfile:[self profileForVersion:version]];
+}
+
+// Isolation gives a profile its own folder, so mods, saves and configs are not shared.
+// Custom game folders set by the player are left alone. Turning it off never deletes files.
+- (void)applyIsolation:(NSString *)name {
+    NSMutableDictionary *profile = (id)PLProfiles.current.profiles[name];
+    if (!profile) return;
+    BOOL on = [NSUserDefaults.standardUserDefaults boolForKey:@"blank.isolate"];
+    NSString *dir = profile[@"gameDir"];
+    if (on && (dir.length == 0 || [dir isEqualToString:@"."])) {
+        NSString *safe = [name stringByReplacingOccurrencesOfString:@"/" withString:@"_"];
+        if ([safe hasPrefix:@"."]) safe = [@"_" stringByAppendingString:safe];
+        profile[@"gameDir"] = [@"./isolated/" stringByAppendingString:safe];
+        NSString *path = [NSString stringWithFormat:@"%s/instances/%@/isolated/%@", (getenv("POJAV_HOME") ?: getenv("AME_HOME")),
+            getPrefObject(@"general.game_directory"), safe].stringByStandardizingPath;
+        [NSFileManager.defaultManager createDirectoryAtPath:path withIntermediateDirectories:YES attributes:nil error:nil];
+    } else if (!on && [dir hasPrefix:@"./isolated/"]) {
+        [profile removeObjectForKey:@"gameDir"];
+    }
+}
+- (void)selectProfile:(NSString *)name {
+    PLProfiles *profiles = PLProfiles.current;
+    if (!profiles.profiles[name]) return;
+    [self applyIsolation:name];
+    profiles.selectedProfileName = name;
+    [profiles save];
+}
+- (void)selectVersion:(NSString *)version {
+    [self selectProfile:[self profileForVersion:version]];
+}
+- (NSString *)selectedProfile { return PLProfiles.current.selectedProfileName ?: @""; }
+- (NSString *)versionOfProfile:(NSString *)name {
+    NSDictionary *profile = (id)PLProfiles.current.profiles[name];
+    return profile[@"lastVersionId"] ?: @"";
 }
 
 - (void)playProfile:(NSString *)name {
@@ -193,6 +233,7 @@ void BLShowHome(UIWindow *window) {
     // The Renderer screen is the single source of truth, so drop any per-profile override.
     [profiles.profiles[name] removeObjectForKey:@"renderer"];
     [self ensureRenderer];
+    [self applyIsolation:name];
     profiles.selectedProfileName = name;
     [profiles save];
     UITextField *field = [self.navigationController valueForKey:@"versionTextField"];
@@ -232,6 +273,65 @@ void BLShowHome(UIWindow *window) {
     [NSFileManager.defaultManager removeItemAtPath:[[self modDirectory] stringByAppendingPathComponent:name.lastPathComponent] error:nil];
 }
 
+// Reuses the classic modpack installer: it listens for the InstallModpack notification.
+- (void)installModpack:(NSString *)projectID title:(NSString *)title {
+    if ([self task]) return;
+    NSMutableDictionary *item = [@{@"apiSource": @1, @"isModpack": @YES, @"id": projectID, @"title": title} mutableCopy];
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        ModrinthAPI *api = [ModrinthAPI new];
+        [api loadDetailsOfMod:item];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if ([item[@"versionUrls"] count] == 0) {
+                showDialog(@"Modpack", api.lastError.localizedDescription ?: @"No downloadable file.");
+                return;
+            }
+            [api installModpackFromDetail:item atIndex:0];
+        });
+    });
+}
+
+- (NSString *)savesDirectory { return [[self gameDirectory] stringByAppendingPathComponent:@"saves"]; }
+- (NSArray<NSString *> *)saveNames {
+    NSArray *all = [NSFileManager.defaultManager contentsOfDirectoryAtPath:[self savesDirectory] error:nil] ?: @[];
+    return [[all filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"NOT self BEGINSWITH '.'"]]
+        sortedArrayUsingSelector:@selector(localizedStandardCompare:)];
+}
+- (void)deleteSave:(NSString *)name {
+    if (name.lastPathComponent.length == 0 || [name hasPrefix:@"."]) return;
+    [NSFileManager.defaultManager removeItemAtPath:[[self savesDirectory] stringByAppendingPathComponent:name.lastPathComponent] error:nil];
+}
+- (BOOL)importWorld:(NSURL *)url {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    UZKArchive *archive = [[UZKArchive alloc] initWithURL:url error:nil];
+    NSArray<NSString *> *names = [archive listFilenames:nil];
+    if (!names) return NO;
+    for (NSString *entry in names) {
+        if (entry.isAbsolutePath || [entry.pathComponents containsObject:@".."]) return NO;
+    }
+    NSString *temp = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    BOOL ok = NO;
+    if ([archive extractFilesTo:temp overwrite:YES error:nil]) {
+        // The world is the folder holding level.dat: the zip root or one level below.
+        NSMutableArray *candidates = [NSMutableArray arrayWithObject:temp];
+        for (NSString *child in [fm contentsOfDirectoryAtPath:temp error:nil]) {
+            [candidates addObject:[temp stringByAppendingPathComponent:child]];
+        }
+        for (NSString *dir in candidates) {
+            if (![fm fileExistsAtPath:[dir stringByAppendingPathComponent:@"level.dat"]]) continue;
+            NSString *name = [dir isEqualToString:temp] ? url.lastPathComponent.stringByDeletingPathExtension : dir.lastPathComponent;
+            NSString *target = [[self savesDirectory] stringByAppendingPathComponent:name];
+            [fm createDirectoryAtPath:[self savesDirectory] withIntermediateDirectories:YES attributes:nil error:nil];
+            // Never overwrite an existing world.
+            ok = [fm moveItemAtPath:dir toPath:target error:nil];
+            break;
+        }
+    }
+    [fm removeItemAtPath:temp error:nil];
+    return ok;
+}
+- (NSString *)logPath { return [NSString stringWithFormat:@"%s/latestlog.txt", getenv("POJAV_HOME") ?: getenv("AME_HOME")]; }
+- (void)resetSettings { loadPreferences(YES); }
+
 - (void)importFilesWithExtension:(NSString *)extension {
     self.importExtension = extension;
     UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc]
@@ -241,6 +341,12 @@ void BLShowHome(UIWindow *window) {
     [self presentViewController:picker animated:YES completion:nil];
 }
 - (void)documentPicker:(UIDocumentPickerViewController *)picker didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    if ([self.importExtension isEqualToString:@"zip"]) {
+        NSUInteger worlds = 0;
+        for (NSURL *url in urls) if ([self importWorld:url]) worlds++;
+        showDialog(@"Import", [NSString stringWithFormat:@"%lu of %lu world(s) imported.", (unsigned long)worlds, (unsigned long)urls.count]);
+        return;
+    }
     BOOL dylib = [self.importExtension isEqualToString:@"dylib"];
     NSString *dir = dylib ? [NSString stringWithFormat:@"%s/renderers", (getenv("POJAV_HOME") ?: getenv("AME_HOME"))] : [self modDirectory];
     NSFileManager *fm = NSFileManager.defaultManager;
@@ -270,6 +376,8 @@ void BLShowHome(UIWindow *window) {
         [nav performSelector:NSSelectorFromString(@"enterCustomControls")];
     } else if (screen == 3) {
         [nav performSelector:NSSelectorFromString(@"enterModInstaller")];
+    } else if (screen == 5) {
+        [nav pushViewController:[LauncherPrefManageJREViewController new] animated:YES];
     } else if (screen == 4) {
         // This screen closes itself by dismissing its own navigation controller.
         UINavigationController *sheet = [[UINavigationController alloc] initWithRootViewController:[FabricInstallViewController new]];
