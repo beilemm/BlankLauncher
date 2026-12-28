@@ -1,60 +1,96 @@
 import SwiftUI
 import SceneKit
 
-/// Rotatable 3D player model. Falls back to a plain colored model when no skin is found.
+/// Player model with both skin layers, turned slightly like the Zalith home screen.
 struct SkinView: View {
-    let account: String?
-    @State private var skin: CGImage?
+    let name: String
+    @State var scene: SCNScene?
 
     var body: some View {
-        SceneView(scene: Self.scene(skin), options: [.allowsCameraControl, .autoenablesDefaultLighting])
-            .accessibilityLabel("Player skin")
-            .task(id: account) {
-                skin = nil
-                // Offline and demo accounts simply get whatever skin the service returns for the name.
-                guard let name = account?.addingPercentEncoding(withAllowedCharacters: .alphanumerics),
-                      let url = URL(string: "https://mc-heads.net/skin/" + name),
-                      let (data, _) = try? await URLSession.shared.data(from: url) else { return }
-                skin = UIImage(data: data)?.cgImage
+        ZStack {
+            if let scene = scene {
+                SceneView(scene: scene, options: [.allowsCameraControl, .autoenablesDefaultLighting])
+                    .transition(.blurPage)
             }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityLabel("Player skin")
+        .task(id: name) {
+            // The last good skin is cached so the model also shows offline.
+            let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent("blank-skin-" + name.filter { $0.isLetter || $0.isNumber || $0 == "_" })
+            var data = try? Data(contentsOf: cache)
+            if let url = URL(string: "https://mc-heads.net/skin/" + (name.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")),
+               let result = try? await URLSession.shared.data(from: url),
+               (result.1 as? HTTPURLResponse)?.statusCode == 200 {
+                data = result.0
+                try? result.0.write(to: cache)
+            }
+            guard let image = data.flatMap({ UIImage(data: $0) })?.cgImage else { return }
+            withAnimation(M3.Motion.spatialDefault) { scene = Self.build(image) }
+        }
     }
 
-    private static func scene(_ skin: CGImage?) -> SCNScene {
+    private struct Part {
+        let u, v, w, h, d: Int
+        let x, y: Float
+        let inflate: CGFloat
+    }
+
+    private static func build(_ skin: CGImage) -> SCNScene {
         let scene = SCNScene()
         scene.background.contents = UIColor.clear
-        // Texture origin, size in skin pixels (w, h, d), position of the part.
-        let parts: [(Int, Int, Int, Int, Int, Float, Float, UIColor)] = [
-            (0, 0, 8, 8, 8, 0, 10, .systemBrown),
-            (16, 16, 8, 12, 4, 0, 0, .systemTeal),
-            (40, 16, 4, 12, 4, -6, 0, .systemTeal),
-            (32, 48, 4, 12, 4, 6, 0, .systemTeal),
-            (0, 16, 4, 12, 4, -2, -12, .systemIndigo),
-            (16, 48, 4, 12, 4, 2, -12, .systemIndigo),
+        let legacy = skin.height < 64
+        // Head, body, right arm, left arm, right leg, left leg. Old 64x32 skins reuse the right limbs.
+        var parts = [
+            Part(u: 0, v: 0, w: 8, h: 8, d: 8, x: 0, y: 10, inflate: 0),
+            Part(u: 16, v: 16, w: 8, h: 12, d: 4, x: 0, y: 0, inflate: 0),
+            Part(u: 40, v: 16, w: 4, h: 12, d: 4, x: -6, y: 0, inflate: 0),
+            Part(u: legacy ? 40 : 32, v: legacy ? 16 : 48, w: 4, h: 12, d: 4, x: 6, y: 0, inflate: 0),
+            Part(u: 0, v: 16, w: 4, h: 12, d: 4, x: -2, y: -12, inflate: 0),
+            Part(u: legacy ? 0 : 16, v: legacy ? 16 : 48, w: 4, h: 12, d: 4, x: 2, y: -12, inflate: 0),
         ]
-        for (u, v, w, h, d, x, y, fallback) in parts {
-            let box = SCNBox(width: CGFloat(w), height: CGFloat(h), length: CGFloat(d), chamferRadius: 0)
-            // SceneKit face order: front, right, back, left, top, bottom.
-            let faces = [(u + d, v + d, w, h), (u + d + w, v + d, d, h), (u + 2 * d + w, v + d, w, h),
-                         (u, v + d, d, h), (u + d, v, w, d), (u + d + w, v, w, d)]
-            box.materials = faces.map { face in
+        if !legacy {
+            parts += [
+                Part(u: 32, v: 0, w: 8, h: 8, d: 8, x: 0, y: 10, inflate: 0.8),
+                Part(u: 16, v: 32, w: 8, h: 12, d: 4, x: 0, y: 0, inflate: 0.5),
+                Part(u: 40, v: 32, w: 4, h: 12, d: 4, x: -6, y: 0, inflate: 0.5),
+                Part(u: 48, v: 48, w: 4, h: 12, d: 4, x: 6, y: 0, inflate: 0.5),
+                Part(u: 0, v: 32, w: 4, h: 12, d: 4, x: -2, y: -12, inflate: 0.5),
+                Part(u: 0, v: 48, w: 4, h: 12, d: 4, x: 2, y: -12, inflate: 0.5),
+            ]
+        }
+        let model = SCNNode()
+        for p in parts {
+            let box = SCNBox(width: CGFloat(p.w) + p.inflate, height: CGFloat(p.h) + p.inflate,
+                             length: CGFloat(p.d) + p.inflate, chamferRadius: 0)
+            // SceneKit face order: front, right (+x), back, left (-x), top, bottom.
+            let faces: [CGRect] = [
+                CGRect(x: p.u + p.d, y: p.v + p.d, width: p.w, height: p.h),
+                CGRect(x: p.u + p.d + p.w, y: p.v + p.d, width: p.d, height: p.h),
+                CGRect(x: p.u + 2 * p.d + p.w, y: p.v + p.d, width: p.w, height: p.h),
+                CGRect(x: p.u, y: p.v + p.d, width: p.d, height: p.h),
+                CGRect(x: p.u + p.d, y: p.v, width: p.w, height: p.d),
+                CGRect(x: p.u + p.d + p.w, y: p.v, width: p.w, height: p.d),
+            ]
+            box.materials = faces.map { rect -> SCNMaterial in
                 let m = SCNMaterial()
-                // Old 64x32 skins have no separate left limbs, so those keep the fallback color.
-                if let skin = skin, face.1 + face.3 <= skin.height,
-                   let crop = skin.cropping(to: CGRect(x: face.0, y: face.1, width: face.2, height: face.3)) {
-                    m.diffuse.contents = crop
-                } else {
-                    m.diffuse.contents = fallback
-                }
+                m.diffuse.contents = skin.cropping(to: rect)
                 m.diffuse.magnificationFilter = .nearest
+                m.diffuse.minificationFilter = .nearest
                 return m
             }
             let node = SCNNode(geometry: box)
-            node.position = SCNVector3(x, y, 0)
-            scene.rootNode.addChildNode(node)
+            node.position = SCNVector3(p.x, p.y, 0)
+            model.addChildNode(node)
         }
+        model.eulerAngles = SCNVector3(0, -0.45, 0)
+        scene.rootNode.addChildNode(model)
         let camera = SCNNode()
         camera.camera = SCNCamera()
-        camera.position = SCNVector3(0, -1, 58)
+        camera.camera?.fieldOfView = 36
+        camera.position = SCNVector3(0, 8, 60)
+        camera.eulerAngles = SCNVector3(-0.14, 0, 0)
         scene.rootNode.addChildNode(camera)
         return scene
     }

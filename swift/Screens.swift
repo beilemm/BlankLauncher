@@ -72,29 +72,43 @@ struct VersionsScreen: View {
         let moddable = model.profiles.filter { modded($0) }
         let shown = filter == 0 ? model.profiles : filter == 1 ? vanilla : moddable
         HStack(alignment: .top, spacing: 0) {
+            VStack(spacing: M3.Space.s) {
+                Button { model.backend?.openClassic(6) } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Game Folder")
+                            Text(model.backend?.gameDirectory() ?? "").font(.system(size: 10)).opacity(0.7)
+                                .lineLimit(1).truncationMode(.head)
+                        }
+                        Spacer()
+                        Image(systemName: "ellipsis")
+                    }.segment(height: 48, top: 24, bottom: 24)
+                }
+                .buttonStyle(PressStyle())
+                Spacer(minLength: 0)
+                Button("Add Game Folder") { model.backend?.openClassic(6) }.buttonStyle(M3ButtonStyle(height: 36))
+                Button("Profile Settings") { model.backend?.openClassic(1) }.buttonStyle(M3ButtonStyle(height: 36))
+            }
+            .padding(M3.Space.m)
+            .frame(width: 184)
             M3Page {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Default Game Folder").font(M3.TypeScale.titleMedium)
-                    Text(model.backend?.gameDirectory() ?? "").font(M3.TypeScale.bodyMedium).opacity(0.7)
-                        .lineLimit(1).truncationMode(.head)
-                }.settingCard()
-                SettingToggle(title: "Version isolation", detail: "Separate mods, saves and configs",
+                HStack(spacing: M3.Space.m) {
+                    HStack(spacing: M3.Space.xl) {
+                        Button { model.load() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
+                        Button(action: installNew) { Label("Install New", systemImage: "arrow.down.to.line") }
+                    }
+                    .foregroundColor(M3.Color.onSurface).segment(height: 40, top: 20, bottom: 20).fixedSize()
+                    M3ButtonGroup(options: ["All (\(model.profiles.count))", "Vanilla (\(vanilla.count))",
+                                            "Moddable (\(moddable.count))"], selection: $filter)
+                }
+                SettingToggle(title: "Version isolation", detail: "Each version keeps its own mods, saves and configs",
                               isOn: $isolate)
                     .onChange(of: isolate) { _ in model.reapplySelection() }
-                M3Row(title: "Profile settings", icon: "slider.horizontal.3") { model.backend?.openClassic(1) }
-            }
-            .frame(width: 230)
-            M3Page {
-                HStack {
-                    Button { model.load() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
-                    Spacer()
-                    Button(action: installNew) { Label("Install New", systemImage: "arrow.down.to.line") }
-                }
-                .font(M3.TypeScale.labelLarge).settingCard()
-                M3ButtonGroup(options: ["All (\(model.profiles.count))", "Vanilla (\(vanilla.count))",
-                                        "Moddable (\(moddable.count))"], selection: $filter)
                 if shown.isEmpty {
-                    Text("No installed versions").font(M3.TypeScale.bodyMedium).settingCard()
+                    Text("No installed versions").font(.system(size: 13))
+                        .padding(.horizontal, M3.Space.l).padding(.vertical, M3.Space.m)
+                        .background(Capsule().fill(M3.Color.card))
+                        .frame(maxWidth: .infinity).padding(.top, 60)
                 }
                 ForEach(shown, id: \.self) { name in
                     M3Row(title: name, icon: "cube.fill", selected: model.target == .profile(name)) {

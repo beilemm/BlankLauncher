@@ -12,7 +12,7 @@ struct SettingsScreen: View {
 
     @AppStorage("blank.theme") private var theme = 8
     @AppStorage("blank.custom") private var custom = 0x4D57A9
-    @AppStorage("blank.dark") private var dark = 0
+    @AppStorage("blank.dark") private var dark = 2
     @AppStorage("blank.speed") private var speed = 1.0
     @AppStorage("blank.opacity") private var opacity = 0.8
     @AppStorage("blank.hasbackground") private var hasBackground = false
@@ -68,7 +68,7 @@ struct SettingsScreen: View {
 
     @ViewBuilder private var renderer: some View {
         let current = model.backend?.preference("video.renderer") as? String ?? ""
-        M3Row(title: "Import .dylib", subtitle: "Add a custom renderer", icon: "plus") { model.backend?.importFiles("dylib") }
+        M3Row(title: "Import renderer", subtitle: ".jar or .zip with natives, or .dylib (iOS arm64)", icon: "plus") { model.backend?.importFiles("dylib") }
         SectionTitle(text: "Global Renderer")
         ForEach(Array(zip(model.rendererKeys, model.rendererNames)), id: \.0) { key, name in
             M3Row(title: name, subtitle: key, icon: "cpu.fill", selected: key == current) {
@@ -112,8 +112,8 @@ struct SettingsScreen: View {
     }
 
     @ViewBuilder private var gamepad: some View {
-        M3Row(title: "Gamepad mapping", subtitle: "Opens the classic settings", icon: "gamecontroller") {
-            model.backend?.openClassic(0)
+        M3Row(title: "Gamepad mapping", subtitle: "Buttons, sticks and controller style", icon: "gamecontroller") {
+            model.backend?.openClassic(5)
         }
     }
 
@@ -180,7 +180,25 @@ struct SettingsScreen: View {
     }
 
     @ViewBuilder private var java: some View {
-        M3Row(title: "Java runtimes", subtitle: "Manage and import runtimes", icon: "cup.and.saucer") { model.backend?.openClassic(5) }
+        M3Row(title: "Import Java (.tar.xz)", subtitle: "A Java runtime built for iOS", icon: "plus") { model.backend?.importFiles("xz") }
+        if !model.javaStatus.isEmpty { Text(model.javaStatus).font(.system(size: 13)).settingCard() }
+        SectionTitle(text: "Java runtimes (tap to use, hold an imported one to delete)")
+        ForEach(model.backend?.javaRuntimes() ?? [], id: \.self) { runtime in
+            let name = runtime["name"] ?? ""
+            let internalOne = runtime["internal"] == "1"
+            M3Row(title: "Java " + (runtime["version"] ?? ""), subtitle: internalOne ? "Built in" : name,
+                  icon: "cup.and.saucer", selected: runtime["selected"] == "1") {
+                model.backend?.selectJava(internalOne ? "internal" : name, major: runtime["major"] ?? "")
+                model.objectWillChange.send()
+            }
+            .contextMenu {
+                if !internalOne {
+                    Button(role: .destructive) { model.backend?.deleteJava(name); model.objectWillChange.send() } label: {
+                        Label("Delete", systemImage: "trash")
+                    }
+                }
+            }
+        }
         M3Row(title: "Execute Jar", icon: "terminal.fill") { model.backend?.openClassic(3) }
         field("JVM arguments", "java.java_args")
         field("Environment variables", "java.env_variables")
@@ -203,7 +221,6 @@ struct SettingsScreen: View {
         toggle("Hide home indicator", "Hide the bar at the bottom", "debug.debug_hide_home_indicator")
         toggle("iPad interface", "Use the iPad layout", "debug.debug_ipad_ui")
         toggle("Keyboard auto-correction", "Allow auto-correction", "debug.debug_auto_correction")
-        M3Row(title: "All classic settings", icon: "slider.horizontal.3") { model.backend?.openClassic(0) }
     }
 
     private func shareLog() {

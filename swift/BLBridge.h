@@ -26,10 +26,19 @@
 - (void)deleteMod:(nonnull NSString *)name NS_SWIFT_NAME(deleteMod(_:));
 - (void)importFilesWithExtension:(nonnull NSString *)extension NS_SWIFT_NAME(importFiles(_:));
 
-/// 0 all settings, 1 profiles, 2 custom controls, 3 run a .jar, 4 install Fabric
+/// Keys: name, version, major, internal ("1"/"0"), selected ("1"/"0").
+- (nonnull NSArray<NSDictionary<NSString *, NSString *> *> *)javaRuntimes NS_SWIFT_NAME(javaRuntimes());
+- (void)selectJava:(nonnull NSString *)name major:(nonnull NSString *)major NS_SWIFT_NAME(selectJava(_:major:));
+- (void)deleteJava:(nonnull NSString *)name NS_SWIFT_NAME(deleteJava(_:));
+/// Empty when no runtime is being installed.
+- (nonnull NSString *)javaStatus NS_SWIFT_NAME(javaStatus());
+
+/// 1 profiles, 2 custom controls, 3 run a .jar, 4 install Fabric, 5 gamepad mapping, 6 game folders
 - (nonnull NSString *)gameDirectory NS_SWIFT_NAME(gameDirectory());
 - (void)openClassic:(NSInteger)screen NS_SWIFT_NAME(openClassic(_:));
-- (void)installModpack:(nonnull NSString *)projectID title:(nonnull NSString *)title NS_SWIFT_NAME(installModpack(id:title:));
+- (void)installModpack:(nonnull NSString *)projectID title:(nonnull NSString *)title url:(nonnull NSString *)url NS_SWIFT_NAME(installModpack(id:title:url:));
+/// Name to fetch the skin for; local accounts always get Steve.
+- (nonnull NSString *)skinName;
 - (nonnull NSArray<NSString *> *)saveNames NS_SWIFT_NAME(saveNames());
 - (void)deleteSave:(nonnull NSString *)name NS_SWIFT_NAME(deleteSave(_:));
 - (nonnull NSString *)logPath NS_SWIFT_NAME(logPath());

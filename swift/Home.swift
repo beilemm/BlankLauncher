@@ -4,8 +4,15 @@ import UIKit
 struct MCVersion: Decodable, Identifiable {
     let id: String
     let type: String
+    var releaseTime: String? = nil
     /// Minecraft 26 and newer only. Old weekly snapshots such as "25w46a" do not parse and are excluded.
     var isSupported: Bool { (Int(id.prefix { $0 != "." }) ?? 0) >= 26 }
+    /// 26.3 and newer need SDL3, which this build does not include.
+    var runsHere: Bool {
+        let parts = id.split { $0 == "." || $0 == "-" }
+        guard parts.count > 1, let major = Int(parts[0]), major >= 26 else { return true }
+        return major == 26 && (Int(parts[1]) ?? 0) < 3
+    }
 }
 private struct Manifest: Decodable { let versions: [MCVersion] }
 
@@ -35,6 +42,7 @@ final class LauncherModel: ObservableObject {
     @Published var rendererNames: [String] = []
     @Published var mods: [String] = []
     @Published var saves: [String] = []
+    @Published var javaStatus = ""
     private var timer: Timer?
     private var lastSelected = ""
 
@@ -61,6 +69,7 @@ final class LauncherModel: ObservableObject {
         set(\.rendererNames, b.rendererNames())
         set(\.mods, b.modNames())
         set(\.saves, b.saveNames())
+        set(\.javaStatus, b.javaStatus())
         // Also catches profiles created by the classic Fabric installer.
         let selected = b.selectedProfile()
         if selected != lastSelected {
@@ -98,7 +107,7 @@ final class LauncherModel: ObservableObject {
                 guard let self = self else { return }
                 guard let list = list else { self.loadFailed = true; return }
                 self.versions = list.versions
-                if self.target == nil, let latest = self.versions.first(where: { $0.type == "release" }) {
+                if self.target == nil, let latest = self.versions.first(where: { $0.type == "release" && $0.runsHere }) {
                     self.select(.version(latest.id))
                 }
             }
@@ -131,7 +140,7 @@ struct LauncherShell: View {
     @State private var screen = Destination.home
     @State private var peopleAnchor = UIView()
     @AppStorage("blank.theme") private var theme = 8
-    @AppStorage("blank.dark") private var dark = 0
+    @AppStorage("blank.dark") private var dark = 2
     @AppStorage("blank.hasbackground") private var hasBackground = false
     @State private var settingsTab = 0
     @State private var downloadTab = 0
@@ -146,28 +155,36 @@ struct LauncherShell: View {
     }
 
     var body: some View {
-        content
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .safeAreaInset(edge: .top, spacing: 0) { topBar }
-            .background {
-                ZStack {
-                    M3.Color.surface
-                    if hasBackground, let image = UIImage(contentsOfFile: backgroundImageURL.path) {
-                        SwiftUI.Color.clear.overlay(Image(uiImage: image).resizable().scaledToFill()).clipped()
-                    }
-                }.ignoresSafeArea()
-            }
-            .tint(M3.Color.primary)
-            .id(theme)
-            .onAppear { applyAppearance(dark) }
+        ZStack {
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .id(screen)
+                .transition(.blurPage)
+        }
+        .safeAreaInset(edge: .top, spacing: 0) { topBar }
+        .background {
+            ZStack {
+                M3.Color.surface
+                if hasBackground, let image = UIImage(contentsOfFile: backgroundImageURL.path) {
+                    SwiftUI.Color.clear.overlay(Image(uiImage: image).resizable().scaledToFill()).clipped()
+                }
+            }.ignoresSafeArea()
+        }
+        .tint(M3.Color.primary)
+        .id(theme)
+        .onAppear { applyAppearance(dark) }
     }
 
     @ViewBuilder private var content: some View {
         switch screen {
         case .home:
-            HStack(spacing: M3.Space.m) {
-                SkinView(account: model.account).frame(maxWidth: .infinity)
-                LaunchPanel(model: model) { screen = .versions }.frame(maxWidth: 300)
+            HStack {
+                Spacer()
+                VStack(spacing: M3.Space.s) {
+                    SkinView(name: model.backend?.skinName() ?? "MHF_Steve")
+                    LaunchPanel(model: model) { go(.versions) }
+                }
+                .frame(width: 236)
             }.padding(M3.Space.m)
         case .versions: VersionsScreen(model: model) { downloadTab = 0; go(.download) }
         case .download: DownloadScreen(model: model, tab: $downloadTab)
@@ -178,14 +195,16 @@ struct LauncherShell: View {
     private var topBar: some View {
         HStack(spacing: M3.Space.s) {
             if screen != .home {
-                Button { go(.home) } label: { Image(systemName: "arrow.left").frame(width: 44, height: 36) }
+                Button { go(.home) } label: { Image(systemName: "arrow.left").frame(width: 40, height: 32) }
                     .accessibilityLabel("Back")
+                Button { go(.home) } label: { Image(systemName: "house.fill").frame(width: 40, height: 32) }
+                    .accessibilityLabel("Home")
             }
-            Text(title).font(M3.TypeScale.titleMedium).lineLimit(1)
+            Text(title).font(.system(size: 15, weight: .medium)).lineLimit(1)
             Spacer()
             icon("folder.fill", "Versions", .versions)
             Button { model.backend?.showAccounts(peopleAnchor) } label: {
-                Image(systemName: "person.2.fill").frame(width: 44, height: 36)
+                Image(systemName: "person.2.fill").frame(width: 40, height: 32)
             }
             .background(Anchor(view: peopleAnchor))
             .accessibilityLabel("Accounts")
@@ -193,19 +212,19 @@ struct LauncherShell: View {
             icon("gearshape.fill", "Settings", .settings)
         }
         .foregroundColor(M3.Color.onSurface)
-        .padding(.horizontal, M3.Space.l).padding(.vertical, M3.Space.s)
-        .background(.ultraThinMaterial)
+        .padding(.horizontal, M3.Space.l).padding(.vertical, M3.Space.xs)
+        .background(ProgressiveBlur().padding(.bottom, -18).ignoresSafeArea().allowsHitTesting(false))
     }
 
     private func go(_ d: Destination) { withAnimation(M3.Motion.spatialDefault) { screen = d } }
 
     private func icon(_ name: String, _ label: String, _ d: Destination) -> some View {
         Button { go(d) } label: {
-            HStack(spacing: M3.Space.xs) {
+            HStack(spacing: M3.Space.s) {
                 Image(systemName: name)
-                if screen == d { Text(label).font(M3.TypeScale.labelLarge) }
+                if screen == d { Text(label).font(.system(size: 13, weight: .medium)) }
             }
-            .padding(.horizontal, M3.Space.m).frame(height: 36)
+            .padding(.horizontal, M3.Space.m).frame(height: 32)
             .background(Capsule().fill(screen == d ? M3.Color.primaryContainer : SwiftUI.Color.clear))
         }.accessibilityLabel(label)
     }
@@ -228,39 +247,42 @@ private struct Anchor: UIViewRepresentable {
     func updateUIView(_ uiView: UIView, context: Context) {}
 }
 
-/// Account card, version selector and the Play button.
+/// Stacked account and version cards, as on the Zalith home screen.
 struct LaunchPanel: View {
     @ObservedObject var model: LauncherModel
     var chooseVersion: () -> Void
     @State private var accountAnchor = UIView()
 
     var body: some View {
-        VStack(spacing: M3.Space.s) {
-            Spacer(minLength: 0)
+        VStack(spacing: 2) {
             Button { model.backend?.showAccounts(accountAnchor) } label: {
-                Label(model.account ?? "Add Account", systemImage: model.account == nil ? "plus" : "person.fill").lineLimit(1)
+                HStack(spacing: M3.Space.l) {
+                    Image(systemName: model.account == nil ? "plus" : "person.fill").font(.system(size: 20))
+                    Text(model.account ?? "Add Account").lineLimit(1)
+                    Spacer()
+                }.segment(height: 52, top: 20, bottom: 4)
             }
-            .buttonStyle(M3ButtonStyle(container: M3.Color.surfaceContainer, content: M3.Color.onSurface, height: 48))
             .background(Anchor(view: accountAnchor))
             Button(action: chooseVersion) {
                 HStack {
                     Text(model.target?.title ?? "No installed versions").lineLimit(1)
                     Spacer()
-                    Image(systemName: "chevron.down")
-                }
+                    Image(systemName: "arrowtriangle.right.fill").font(.system(size: 9))
+                }.segment(height: 52, top: 4, bottom: model.target == nil ? 20 : 4)
             }
-            .buttonStyle(M3ButtonStyle(container: M3.Color.surfaceContainer, content: M3.Color.onSurface, height: 48))
             if model.busy {
-                M3WavyProgress(value: model.progress)
-                Text(model.status).font(M3.TypeScale.bodyMedium).foregroundColor(M3.Color.onSurfaceVariant).lineLimit(2)
+                VStack(spacing: M3.Space.xs) {
+                    M3WavyProgress(value: model.progress)
+                    Text(model.status).font(.system(size: 12)).lineLimit(1)
+                }.segment(height: 44, top: 4, bottom: 4)
             }
-            Button { model.play() } label: {
-                Label(model.busy ? "Downloading" : "Launch Game", systemImage: "play.fill")
+            if model.target != nil {
+                Button { model.play() } label: { Label(model.busy ? "Downloading" : "Launch Game", systemImage: "play.fill") }
+                    .buttonStyle(M3ButtonStyle(height: 44))
+                    .disabled(model.busy)
             }
-            .buttonStyle(M3ButtonStyle(height: 52))
-            .disabled(model.busy || model.target == nil)
-            .opacity(model.target == nil ? 0.38 : 1)
         }
+        .buttonStyle(PressStyle())
     }
 }
 
