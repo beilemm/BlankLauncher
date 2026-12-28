@@ -75,6 +75,19 @@
 }
 @end
 
+void BLShowHome(UIWindow *window) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UIViewController *root = window.rootViewController;
+        UIViewController *detail = [root isKindOfClass:UISplitViewController.class]
+            ? ((UISplitViewController *)root).viewControllers.lastObject : nil;
+        if (![detail isKindOfClass:UINavigationController.class]) {
+            NSLog(@"[BlankUI] cannot show home, unexpected root %@", root);
+            return;
+        }
+        [(UINavigationController *)detail setViewControllers:@[[BLHomeViewController new]] animated:NO];
+    });
+}
+
 @implementation BLHomeViewController
 
 - (instancetype)init {
