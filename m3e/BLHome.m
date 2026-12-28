@@ -76,6 +76,7 @@
 @end
 
 void BLShowHome(UIWindow *window) {
+    if (@available(iOS 16.0, *)) {} else return; // iOS 14-15 keeps the classic UI
     dispatch_async(dispatch_get_main_queue(), ^{
         UIViewController *root = window.rootViewController;
         UIViewController *detail = [root isKindOfClass:UISplitViewController.class]
