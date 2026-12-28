@@ -22,5 +22,6 @@
 - (void)importFilesWithExtension:(nonnull NSString *)extension NS_SWIFT_NAME(importFiles(_:));
 
 /// 0 all settings, 1 profiles, 2 custom controls, 3 run a .jar, 4 install Fabric
+- (nonnull NSString *)gameDirectory NS_SWIFT_NAME(gameDirectory());
 - (void)openClassic:(NSInteger)screen NS_SWIFT_NAME(openClassic(_:));
 @end

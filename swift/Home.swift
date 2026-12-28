@@ -68,7 +68,7 @@ final class LauncherModel: ObservableObject {
             DispatchQueue.main.async {
                 guard let self = self else { return }
                 guard let list = list else { self.loadFailed = true; return }
-                self.versions = list.versions.filter { $0.isSupported }
+                self.versions = list.versions
                 if self.target == nil, let latest = self.versions.first(where: { $0.type == "release" }) {
                     self.target = .version(latest.id)
                 }
@@ -94,82 +94,61 @@ final class LauncherModel: ObservableObject {
     }
 }
 
-enum Destination: Int, CaseIterable, Identifiable {
-    case home, versions, mods, renderer, settings
-    var id: Int { rawValue }
-    var title: String { ["Home", "Versions", "Mods", "Renderer", "Settings"][rawValue] }
-    var icon: String { ["house.fill", "square.stack.3d.up.fill", "puzzlepiece.fill", "cpu.fill", "gearshape.fill"][rawValue] }
-}
+enum Destination { case home, versions, download, renderer, settings }
 
-/// Android-style shell: navigation rail when wide, bottom navigation bar when narrow.
+/// Zalith-style shell: top bar on every screen, launch card on the home screen.
 struct LauncherShell: View {
     @StateObject var model: LauncherModel
-    @State private var destination = Destination.home
+    @State private var screen = Destination.home
+    @State private var peopleAnchor = UIView()
 
     var body: some View {
-        GeometryReader { geo in
-            if geo.size.width >= 600 {
-                HStack(spacing: 0) {
-                    rail
-                    screen
-                    LaunchPanel(model: model).frame(width: min(280, geo.size.width * 0.32)).padding(M3.Space.m)
+        VStack(spacing: 0) {
+            HStack(spacing: M3.Space.l) {
+                if screen == .home {
+                    Text("Blank Launcher").font(M3.TypeScale.titleLarge)
+                } else {
+                    icon("house.fill", "Home", .home)
                 }
-            } else {
-                VStack(spacing: 0) {
-                    screen
-                    if destination == .home { LaunchPanel(model: model).padding(.horizontal, M3.Space.l) }
-                    bar
-                }
+                Spacer()
+                Button { model.backend?.showAccounts(peopleAnchor) } label: {
+                    Image(systemName: "person.2.fill").frame(width: 44, height: 36)
+                }.background(Anchor(view: peopleAnchor))
+                icon("arrow.down.to.line", "Download", .download)
+                icon("cpu", "Renderer", .renderer)
+                icon("gearshape.fill", "Settings", .settings)
+            }
+            .foregroundColor(M3.Color.onSurface)
+            .padding(.horizontal, M3.Space.l).padding(.vertical, M3.Space.s)
+            .background(M3.Color.surfaceContainer)
+            switch screen {
+            case .home:
+                HStack(spacing: M3.Space.m) {
+                    Spacer()
+                    VStack(spacing: M3.Space.s) {
+                        LaunchPanel(model: model)
+                        HStack {
+                            Button("Versions") { screen = .versions }
+                            Spacer()
+                            Button("Profile settings") { model.backend?.openClassic(1) }
+                        }.padding(.horizontal, M3.Space.l)
+                    }.frame(maxWidth: 340)
+                }.padding(M3.Space.m).frame(maxHeight: .infinity)
+            case .versions: VersionsScreen(model: model)
+            case .download: DownloadScreen(model: model)
+            case .renderer: RendererScreen(model: model)
+            case .settings: SettingsScreen(model: model)
             }
         }
         .background(M3.Color.surface.ignoresSafeArea())
         .tint(M3.Color.primary)
     }
 
-    @ViewBuilder private var screen: some View {
-        Group {
-            switch destination {
-            case .home: HomeScreen(model: model)
-            case .versions: VersionsScreen(model: model)
-            case .mods: ModsScreen(model: model)
-            case .renderer: RendererScreen(model: model)
-            case .settings: SettingsScreen(model: model)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private var rail: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(spacing: M3.Space.m) {
-                ForEach(Destination.allCases) { item($0) }
-            }
-            .padding(.vertical, M3.Space.m)
-        }
-        .frame(width: 88)
-    }
-
-    private var bar: some View {
-        HStack(spacing: 0) {
-            ForEach(Destination.allCases) { item($0).frame(maxWidth: .infinity) }
-        }
-        .padding(.vertical, M3.Space.s)
-        .background(M3.Color.surfaceContainer.ignoresSafeArea(edges: .bottom))
-    }
-
-    private func item(_ d: Destination) -> some View {
-        let on = d == destination
-        return Button { withAnimation(M3.Motion.spatialFast) { destination = d } } label: {
-            VStack(spacing: M3.Space.xs) {
-                Image(systemName: d.icon)
-                    .frame(width: on ? 56 : 40, height: 32)
-                    .background(Capsule().fill(on ? M3.Color.secondaryContainer : SwiftUI.Color.clear))
-                Text(d.title).font(M3.TypeScale.labelLarge).lineLimit(1).minimumScaleFactor(0.7)
-            }
-            .foregroundColor(on ? M3.Color.onSurface : M3.Color.onSurfaceVariant)
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(on ? .isSelected : [])
+    private func icon(_ name: String, _ label: String, _ d: Destination) -> some View {
+        Button { screen = d } label: {
+            Image(systemName: name).frame(width: 44, height: 36)
+                .background(Capsule().fill(screen == d && d != .home ? M3.Color.primaryContainer : SwiftUI.Color.clear))
+        }.accessibilityLabel(label)
     }
 }
 

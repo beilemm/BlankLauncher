@@ -47,7 +47,7 @@ struct M3Row: View {
     }
 }
 
-private struct SectionTitle: View {
+struct SectionTitle: View {
     let text: String
     var body: some View {
         Text(text).font(M3.TypeScale.labelLarge).foregroundColor(M3.Color.primary)
@@ -55,73 +55,51 @@ private struct SectionTitle: View {
     }
 }
 
-struct HomeScreen: View {
-    @ObservedObject var model: LauncherModel
-    var body: some View {
-        M3Page(title: "Blank Launcher") {
-            Text("Minecraft 26 and newer, running on Java 25")
-                .font(M3.TypeScale.bodyMedium).foregroundColor(M3.Color.onSurfaceVariant)
-            SectionTitle(text: "Quick actions")
-            M3Row(title: "Install Fabric", icon: "shippingbox.fill") { model.backend?.openClassic(4) }
-            M3Row(title: "Manage profiles", icon: "list.bullet.rectangle.fill") { model.backend?.openClassic(1) }
-            M3Row(title: "Touch controls", icon: "gamecontroller.fill") { model.backend?.openClassic(2) }
-            M3Row(title: "Run a .jar installer", icon: "terminal.fill") { model.backend?.openClassic(3) }
-        }
-    }
-}
-
 struct VersionsScreen: View {
     @ObservedObject var model: LauncherModel
     @State var channel = 0
+    @State var loader = 0
+    private let loaders = ["Vanilla", "Fabric", "Quilt", "Forge", "NeoForge"]
 
     private var shown: [MCVersion] {
-        model.versions.filter { $0.type == (channel == 0 ? "release" : "snapshot") }
+        model.versions.filter {
+            channel == 0 ? $0.type == "release" : channel == 1 ? $0.type == "snapshot" : $0.type.hasPrefix("old_")
+        }
     }
 
     var body: some View {
         M3Page(title: "Versions") {
+            M3ButtonGroup(options: loaders, selection: $loader)
+            if loader == 1 || loader == 2 {
+                M3Row(title: "Install \(loaders[loader])", subtitle: "Pick game and loader versions", icon: "shippingbox.fill") {
+                    model.backend?.openClassic(4)
+                }
+            } else if loader > 2 {
+                M3Row(title: "1. Get the \(loaders[loader]) installer", subtitle: "Official website", icon: "safari") {
+                    let site = loader == 3 ? "https://files.minecraftforge.net" : "https://neoforged.net"
+                    UIApplication.shared.open(URL(string: site)!)
+                }
+                M3Row(title: "2. Run the installer .jar", icon: "terminal.fill") { model.backend?.openClassic(3) }
+            }
             if !model.profiles.isEmpty {
-                SectionTitle(text: "Your profiles")
+                SectionTitle(text: "Installed")
                 ForEach(model.profiles, id: \.self) { name in
-                    M3Row(title: name, icon: "person.crop.square.fill", selected: model.target == .profile(name)) {
-                        withAnimation(M3.Motion.spatialDefault) { model.target = .profile(name) }
+                    M3Row(title: name, icon: "checkmark.seal", selected: model.target == .profile(name)) {
+                        model.target = .profile(name)
                     }
                 }
             }
-            SectionTitle(text: "Minecraft")
-            M3ButtonGroup(options: ["Releases", "Snapshots"], selection: $channel).padding(.bottom, M3.Space.s)
-            ForEach(shown) { v in
-                M3Row(title: v.id, icon: "cube.fill", selected: model.target == .version(v.id)) {
-                    withAnimation(M3.Motion.spatialDefault) { model.target = .version(v.id) }
+            if loader == 0 {
+                SectionTitle(text: "Minecraft")
+                M3ButtonGroup(options: ["Releases", "Snapshots", "Old"], selection: $channel)
+                ForEach(shown) { v in
+                    M3Row(title: v.id, icon: "cube.fill", selected: model.target == .version(v.id)) {
+                        model.target = .version(v.id)
+                    }
                 }
-            }
-            if model.loadFailed {
-                Button("Couldn't load versions. Retry") { model.load() }.buttonStyle(M3ButtonStyle())
-            }
-        }
-    }
-}
-
-struct ModsScreen: View {
-    @ObservedObject var model: LauncherModel
-    @State var pending: String?
-
-    var body: some View {
-        M3Page(title: "Mods") {
-            Button { model.backend?.importFiles("jar") } label: { Label("Import .jar", systemImage: "plus") }
-                .buttonStyle(M3ButtonStyle()).padding(.bottom, M3.Space.m)
-            if model.mods.isEmpty {
-                Text("No mods yet. Install Fabric from Home, then import your mods.")
-                    .font(M3.TypeScale.bodyMedium).foregroundColor(M3.Color.onSurfaceVariant)
-            }
-            ForEach(model.mods, id: \.self) { name in
-                M3Row(title: name, subtitle: "Tap to remove", icon: "puzzlepiece.fill") { pending = name }
-            }
-        }
-        .confirmationDialog("Remove this mod?", isPresented: Binding(get: { pending != nil },
-                            set: { if !$0 { pending = nil } }), titleVisibility: .visible) {
-            Button("Remove \(pending ?? "")", role: .destructive) {
-                if let name = pending { model.backend?.deleteMod(name); model.refresh() }
+                if model.loadFailed {
+                    Button("Couldn't load versions. Retry") { model.load() }
+                }
             }
         }
     }
