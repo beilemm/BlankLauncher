@@ -223,7 +223,8 @@ static BOOL BLIsIOSLibrary(NSData *data) {
     }
     PLProfiles *profiles = PLProfiles.current;
     if (!profiles.profiles[name]) return;
-    if ([self needsSDL3:[self versionOfProfile:name]]) {
+    NSString *sdl = [NSBundle.mainBundle.privateFrameworksPath stringByAppendingPathComponent:@"lwjgl34/libSDL3.dylib"];
+    if ([self needsSDL3:[self versionOfProfile:name]] && ![NSFileManager.defaultManager fileExistsAtPath:sdl]) {
         UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"SDL3 required"
             message:@"Minecraft 26.3 and newer need SDL3, which this build does not include. It will probably not start."
             preferredStyle:UIAlertControllerStyleAlert];
