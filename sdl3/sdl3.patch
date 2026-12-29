@@ -1,5 +1,5 @@
 diff --git a/JavaApp/Makefile b/JavaApp/Makefile
-index 3890800..fe99f03 100644
+index 3890800..d42e9a3 100644
 --- a/JavaApp/Makefile
 +++ b/JavaApp/Makefile
 @@ -5,9 +5,10 @@ SOURCES := $(shell find $(SOURCEDIR) -type f -name '*.java')
@@ -10,7 +10,7 @@ index 3890800..fe99f03 100644
 -JCFLAGS := -cp "$(subst $() $(),:,$(wildcard $(SOURCEDIR)/*/):$(wildcard libs/*/*.jar))" -XDignore.symbol.file
 -all: $(TARGETS) $(OUTPUTDIR)/lwjgl-3.3.3.jar $(OUTPUTDIR)/lwjgl-3.4.1.jar
 +# Minecraft 26.3+ (SDL) compiles against LWJGL 3.4.3; everything else keeps it off the classpath.
-+SDL_JCFLAGS := -cp "$(subst $() $(),:,$(wildcard $(SOURCEDIR)/*/):$(wildcard libs/lwjgl-3.4.3/*.jar))" -XDignore.symbol.file
++SDL_JCFLAGS := -cp "$(subst $() $(),:,$(wildcard $(SOURCEDIR)/*/):$(wildcard libs/lwjgl-3.4.1/*.jar) libs/lwjgl-3.4.3/lwjgl-sdl.jar)" -XDignore.symbol.file
 +JCFLAGS := -cp "$(subst $() $(),:,$(wildcard $(SOURCEDIR)/*/):$(filter-out libs/lwjgl-3.4.3/%,$(wildcard libs/*/*.jar)))" -XDignore.symbol.file
 +all: $(TARGETS) $(OUTPUTDIR)/lwjgl-3.3.3.jar $(OUTPUTDIR)/lwjgl-3.4.1.jar $(OUTPUTDIR)/lwjgl-3.4.3.jar
  	
@@ -47,7 +47,7 @@ index 3890800..fe99f03 100644
 +	@set -e
 +	@echo "Creating $@"
 +	@mkdir -p $(OUTPUTDIR)/lwjgl_lib_3.4.3
-+	@cd $(OUTPUTDIR)/lwjgl_lib_3.4.3 && find ../../libs/lwjgl-3.4.3 -name 'lwjgl*.jar' -exec $(BOOTJDK)/jar -xf {} \;
++	@cd $(OUTPUTDIR)/lwjgl_lib_3.4.3 && find ../../libs/lwjgl-3.4.1 -name 'lwjgl*.jar' -exec $(BOOTJDK)/jar -xf {} \; && $(BOOTJDK)/jar -xf ../../libs/lwjgl-3.4.3/lwjgl-sdl.jar
 +	@rm -rf $(OUTPUTDIR)/lwjgl_lib_3.4.3/META-INF
 +	@cp -R $(OUTPUTDIR)/lwjgl/. $(OUTPUTDIR)/lwjgl_lib_3.4.3/
 +	@$(BOOTJDK)/jar -cf $@ -C $(OUTPUTDIR)/lwjgl_lib_3.4.3 .
@@ -100,10 +100,10 @@ index 0000000..f12b5c0
 +}
 diff --git a/JavaApp/src/lwjgl/org/lwjgl/sdl/SDL3Bridge.java b/JavaApp/src/lwjgl/org/lwjgl/sdl/SDL3Bridge.java
 new file mode 100644
-index 0000000..5023e13
+index 0000000..55b2877
 --- /dev/null
 +++ b/JavaApp/src/lwjgl/org/lwjgl/sdl/SDL3Bridge.java
-@@ -0,0 +1,704 @@
+@@ -0,0 +1,710 @@
 +package org.lwjgl.sdl;
 +
 +import java.nio.ByteBuffer;
@@ -277,6 +277,12 @@ index 0000000..5023e13
 +    private static int textRingPos;
 +
 +    static {
++        // The native methods live in the app binary; this class loader (Fabric's) has to load it.
++        try {
++            System.load(System.getenv("BUNDLE_PATH") + "/AngelAuraAmethyst");
++        } catch (UnsatisfiedLinkError e) {
++            raw("[SDL3] could not load the app binary: " + e);
++        }
 +        trace("[SDL3 BUILD] input bridge v2 loaded");
 +        for (int i = 0; i < 26; i++) {
 +            SCANCODES[65 + i] = SDLScancode.SDL_SCANCODE_A + i;
