@@ -148,6 +148,7 @@ sub(NC, 'showDialog(localize(@"Error", nil), status);\n', 'showDialog(localize(@
 J = 'Natives/JavaLauncher.m'
 sub(J, '#import "ios_uikit_bridge.h"\n', '#import "ios_uikit_bridge.h"\n#import "authenticator/BaseAuthenticator.h"\n')
 sub(J, '    // Workaround random stack guard allocation crashes\n', '''    if ([BaseAuthenticator.current isKindOfClass:ElyAuthenticator.class]) {
+        margv[++margc] = "-Dauthlibinjector.debug=verbose,authlib";
         margv[++margc] = [NSString stringWithFormat:@"-javaagent:%@/authlib-injector.jar=ely.by", librariesPath].UTF8String;
     }
 
