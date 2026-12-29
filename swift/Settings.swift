@@ -68,7 +68,9 @@ struct SettingsScreen: View {
 
     @ViewBuilder private var renderer: some View {
         let current = model.backend?.preference("video.renderer") as? String ?? ""
-        M3Row(title: "Import renderer", subtitle: ".jar or .zip with natives, or .dylib (iOS arm64)", icon: "plus") { model.backend?.importFiles("dylib") }
+        M3Row(title: "Import renderer (.dylib)", subtitle: "Built for iOS arm64", icon: "plus") { model.backend?.importFiles("dylib") }
+        M3Row(title: "Import renderer mod (.jar)", subtitle: "Goes into the mods of " + (model.target?.title ?? "the selected version"),
+              icon: "puzzlepiece") { model.backend?.importFiles("jar") }
         SectionTitle(text: "Global Renderer")
         ForEach(Array(zip(model.rendererKeys, model.rendererNames)), id: \.0) { key, name in
             M3Row(title: name, subtitle: key, icon: "cpu.fill", selected: key == current) {

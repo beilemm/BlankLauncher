@@ -9,7 +9,7 @@ struct SkinView: View {
     var body: some View {
         ZStack {
             if let scene = scene {
-                SceneView(scene: scene, options: [.allowsCameraControl, .autoenablesDefaultLighting])
+                ClearSceneView(scene: scene)
                     .transition(.blurPage)
             }
         }
@@ -78,6 +78,12 @@ struct SkinView: View {
                 m.diffuse.contents = skin.cropping(to: rect)
                 m.diffuse.magnificationFilter = .nearest
                 m.diffuse.minificationFilter = .nearest
+                m.diffuse.mipFilter = .none
+                // See-through pixels of the outer layer must not hide what is behind them.
+                if p.inflate > 0 {
+                    m.isDoubleSided = true
+                    m.shaderModifiers = [.fragment: "#pragma body\nif (_output.color.a < 0.5) { discard_fragment(); }"]
+                }
                 return m
             }
             let node = SCNNode(geometry: box)
@@ -93,5 +99,25 @@ struct SkinView: View {
         camera.eulerAngles = SCNVector3(-0.14, 0, 0)
         scene.rootNode.addChildNode(camera)
         return scene
+    }
+}
+
+/// SwiftUI's SceneView paints an opaque white backdrop; SCNView can be transparent.
+private struct ClearSceneView: UIViewRepresentable {
+    let scene: SCNScene
+
+    func makeUIView(context: Context) -> SCNView {
+        let view = SCNView()
+        view.backgroundColor = .clear
+        view.isOpaque = false
+        view.allowsCameraControl = true
+        view.autoenablesDefaultLighting = true
+        view.antialiasingMode = .multisampling4X
+        view.scene = scene
+        return view
+    }
+
+    func updateUIView(_ view: SCNView, context: Context) {
+        if view.scene !== scene { view.scene = scene }
     }
 }
