@@ -85,6 +85,7 @@ jobs:
           python3 ../kit/plugin_validate.py
           python3 ../kit/ely.py
           python3 ../kit/m3e.py
+          python3 ../kit/fps.py
           echo '--- JIT/TXM code before patch ---'
           grep -rnE 'TXM|JIT26|DeviceGetJITFlags' Natives --include=*.m --include=*.h --include=*.c || true
           xcrun -sdk iphoneos clang -arch arm64 -miphoneos-version-min=14.0 -dynamiclib \
