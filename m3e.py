@@ -47,7 +47,8 @@ sub(J, '        margv[++margc] = [NSString stringWithFormat:@"-Dorg.lwjgl.opengl
             NSString *libDir = userLib.stringByDeletingLastPathComponent;
             for (int pass = 0; pass < 2; pass++) {
                 for (NSString *dep in [NSFileManager.defaultManager contentsOfDirectoryAtPath:libDir error:nil]) {
-                    if (![dep hasSuffix:@".dylib"] || [dep hasPrefix:@"librender_"]) continue;
+                    NSString *stem = [@(glLibName) stringByReplacingOccurrencesOfString:@"librender_" withString:@""].stringByDeletingPathExtension;
+                    if (![dep hasSuffix:@".dylib"] || ![dep hasPrefix:[stem stringByAppendingString:@"_"]]) continue;
                     if (!dlopen([libDir stringByAppendingPathComponent:dep].UTF8String, RTLD_NOW | RTLD_GLOBAL) && pass)
                         NSLog(@"[Renderer] dependency %@: %s", dep, dlerror());
                 }
