@@ -284,8 +284,61 @@ static BOOL BLIsIOSLibrary(NSData *data) {
 }
 
 // Reuses the classic modpack installer: it listens for the InstallModpack notification.
+- (NSString *)accountFile:(NSString *)name {
+    return [NSString stringWithFormat:@"%s/accounts/%@.json", getenv("POJAV_HOME") ?: getenv("AME_HOME"), name];
+}
+- (NSArray<NSDictionary<NSString *, NSString *> *> *)accounts {
+    NSString *dir = [self accountFile:@"x"].stringByDeletingLastPathComponent;
+    NSMutableArray *list = [NSMutableArray new];
+    for (NSString *file in [NSFileManager.defaultManager contentsOfDirectoryAtPath:dir error:nil]) {
+        if (![file.pathExtension isEqualToString:@"json"]) continue;
+        NSData *data = [NSData dataWithContentsOfFile:[dir stringByAppendingPathComponent:file]];
+        NSDictionary *a = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+        if (!a) continue;
+        NSString *name = file.stringByDeletingPathExtension;
+        NSString *kind = [a[@"ely"] boolValue] ? @"Ely.by" : a[@"xboxGamertag"] ? @"Microsoft" : @"Offline";
+        [list addObject:@{@"name": name, @"kind": kind,
+            @"selected": [name isEqualToString:getPrefObject(@"internal.selected_account")] ? @"1" : @"0"}];
+    }
+    return list;
+}
+- (void)finishAccount:(BaseAuthenticator *)auth status:(id)status success:(BOOL)success {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (success && !status) {
+            BaseAuthenticator.current = auth;
+            setPrefObject(@"internal.selected_account", auth.authData[@"username"]);
+            [sidebarViewController updateAccountInfo];
+        } else if (!success && status) {
+            showDialog(@"Account", [status isKindOfClass:NSError.class] ? [status localizedDescription] : [status description]);
+        }
+    });
+}
+- (void)useAccount:(NSString *)name {
+    BaseAuthenticator *auth = [BaseAuthenticator loadSavedName:name];
+    [auth refreshTokenWithCallback:^(id status, BOOL success) { [self finishAccount:auth status:status success:success]; }];
+}
+- (void)removeAccount:(NSString *)name {
+    if ([name isEqualToString:getPrefObject(@"internal.selected_account")]) {
+        BaseAuthenticator.current = nil;
+        setPrefObject(@"internal.selected_account", @"");
+    }
+    [NSFileManager.defaultManager removeItemAtPath:[self accountFile:name] error:nil];
+    [sidebarViewController updateAccountInfo];
+}
+- (void)addAccount:(NSString *)name password:(NSString *)password {
+    BaseAuthenticator *auth;
+    if (password.length) {
+        auth = [[ElyAuthenticator alloc] initWithInput:@""];
+        auth.authData[@"input"] = @[name, password];
+    } else {
+        auth = [[LocalAuthenticator alloc] initWithInput:name];
+    }
+    [auth loginWithCallback:^(id status, BOOL success) { [self finishAccount:auth status:status success:success]; }];
+}
+
 - (NSString *)skinName {
     if ([BaseAuthenticator.current isKindOfClass:MicrosoftAuthenticator.class]) return [self accountName] ?: @"MHF_Steve";
+    if ([BaseAuthenticator.current.authData[@"ely"] boolValue]) return [@"ely:" stringByAppendingString:[self accountName] ?: @""];
     return @"MHF_Steve";
 }
 - (void)installModpack:(NSString *)projectID title:(NSString *)title url:(NSString *)url {
