@@ -1,6 +1,35 @@
 import SwiftUI
 import SceneKit
 
+func skinURL(_ name: String) -> URL? {
+    let ely = name.hasPrefix("ely:")
+    let raw = ely ? String(name.dropFirst(4)) : name
+    guard let n = raw.addingPercentEncoding(withAllowedCharacters: .alphanumerics) else { return nil }
+    return URL(string: ely ? "https://skinsystem.ely.by/skins/\(n).png" : "https://mc-heads.net/skin/\(n)")
+}
+
+/// Face plus hat layer for the account card.
+struct SkinHead: View {
+    let name: String
+    @State private var layers: [UIImage] = []
+
+    var body: some View {
+        ZStack {
+            ForEach(layers.indices, id: \.self) { i in
+                Image(uiImage: layers[i]).interpolation(.none).resizable()
+            }
+        }
+        .task(id: name) {
+            guard let url = skinURL(name),
+                  let result = try? await URLSession.shared.data(from: url),
+                  let skin = UIImage(data: result.0)?.cgImage else { return }
+            layers = [8, 40].compactMap { x in
+                skin.cropping(to: CGRect(x: x, y: 8, width: 8, height: 8)).map { UIImage(cgImage: $0) }
+            }
+        }
+    }
+}
+
 /// Player model with both skin layers, turned slightly like the Zalith home screen.
 struct SkinView: View {
     let name: String
@@ -20,7 +49,7 @@ struct SkinView: View {
             let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
                 .appendingPathComponent("blank-skin-" + name.filter { $0.isLetter || $0.isNumber || $0 == "_" })
             var data = try? Data(contentsOf: cache)
-            if let url = URL(string: "https://mc-heads.net/skin/" + (name.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")),
+            if let url = skinURL(name),
                let result = try? await URLSession.shared.data(from: url),
                (result.1 as? HTTPURLResponse)?.statusCode == 200 {
                 data = result.0

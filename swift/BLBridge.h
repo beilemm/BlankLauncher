@@ -43,4 +43,10 @@
 - (void)deleteSave:(nonnull NSString *)name NS_SWIFT_NAME(deleteSave(_:));
 - (nonnull NSString *)logPath NS_SWIFT_NAME(logPath());
 - (void)resetSettings;
+/// Keys: name, kind, selected ("1"/"0").
+- (nonnull NSArray<NSDictionary<NSString *, NSString *> *> *)accounts NS_SWIFT_NAME(accounts());
+- (void)useAccount:(nonnull NSString *)name NS_SWIFT_NAME(useAccount(_:));
+- (void)removeAccount:(nonnull NSString *)name NS_SWIFT_NAME(removeAccount(_:));
+/// An empty password creates an offline account, otherwise signs in to Ely.by.
+- (void)addAccount:(nonnull NSString *)name password:(nonnull NSString *)password NS_SWIFT_NAME(addAccount(_:password:));
 @end

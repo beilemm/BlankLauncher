@@ -132,13 +132,12 @@ final class LauncherModel: ObservableObject {
     }
 }
 
-enum Destination { case home, versions, download, settings }
+enum Destination { case home, accounts, versions, download, settings }
 
 /// Zalith-style shell: a frosted top bar that content scrolls under.
 struct LauncherShell: View {
     @StateObject var model: LauncherModel
     @State private var screen = Destination.home
-    @State private var peopleAnchor = UIView()
     @AppStorage("blank.theme") private var theme = 8
     @AppStorage("blank.dark") private var dark = 2
     @AppStorage("blank.hasbackground") private var hasBackground = false
@@ -148,6 +147,7 @@ struct LauncherShell: View {
     private var title: String {
         switch screen {
         case .home: return "Blank Launcher"
+        case .accounts: return "Account List"
         case .versions: return "Version List"
         case .download: return "Download - " + DownloadScreen.tabs[downloadTab].0
         case .settings: return "Settings - " + SettingsScreen.tabs[settingsTab].0
@@ -182,10 +182,11 @@ struct LauncherShell: View {
                 Spacer()
                 VStack(spacing: M3.Space.s) {
                     SkinView(name: model.backend?.skinName() ?? "MHF_Steve")
-                    LaunchPanel(model: model) { go(.versions) }
+                    LaunchPanel(model: model, showAccounts: { go(.accounts) }) { go(.versions) }
                 }
                 .frame(width: 236)
             }.padding(M3.Space.m)
+        case .accounts: AccountsScreen(model: model)
         case .versions: VersionsScreen(model: model) { downloadTab = 0; go(.download) }
         case .download: DownloadScreen(model: model, tab: $downloadTab)
         case .settings: SettingsScreen(model: model, tab: $settingsTab)
@@ -203,11 +204,7 @@ struct LauncherShell: View {
             Text(title).font(.system(size: 15, weight: .medium)).lineLimit(1)
             Spacer()
             icon("folder.fill", "Versions", .versions)
-            Button { model.backend?.showAccounts(peopleAnchor) } label: {
-                Image(systemName: "person.2.fill").frame(width: 40, height: 32)
-            }
-            .background(Anchor(view: peopleAnchor))
-            .accessibilityLabel("Accounts")
+            icon("person.2.fill", "Accounts", .accounts)
             icon("arrow.down.to.line", "Download", .download)
             icon("gearshape.fill", "Settings", .settings)
         }
@@ -240,49 +237,68 @@ func applyAppearance(_ value: Int) {
     }
 }
 
-/// Invisible UIKit view used as the popover anchor for the account list.
-private struct Anchor: UIViewRepresentable {
-    let view: UIView
-    func makeUIView(context: Context) -> UIView { view }
-    func updateUIView(_ uiView: UIView, context: Context) {}
-}
-
 /// Stacked account and version cards, as on the Zalith home screen.
 struct LaunchPanel: View {
     @ObservedObject var model: LauncherModel
+    var showAccounts: () -> Void
     var chooseVersion: () -> Void
-    @State private var accountAnchor = UIView()
+    @State private var shown = false
+
+    private var skin: String { model.backend?.skinName() ?? "MHF_Steve" }
+    private var kind: String { skin.hasPrefix("ely:") ? "Ely.by" : skin == "MHF_Steve" ? "Offline" : "Microsoft" }
 
     var body: some View {
         VStack(spacing: 2) {
-            Button { model.backend?.showAccounts(accountAnchor) } label: {
-                HStack(spacing: M3.Space.l) {
-                    Image(systemName: model.account == nil ? "plus" : "person.fill").font(.system(size: 20))
-                    Text(model.account ?? "Add Account").lineLimit(1)
-                    Spacer()
-                }.segment(height: 52, top: 20, bottom: 4)
+            Button(action: showAccounts) {
+                HStack(spacing: M3.Space.m) {
+                    if let name = model.account {
+                        SkinHead(name: skin).frame(width: 34, height: 34)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(name).lineLimit(1)
+                            Text(kind).font(.system(size: 11)).foregroundColor(M3.Color.onSurfaceVariant)
+                        }
+                    } else {
+                        Image(systemName: "plus").font(.system(size: 20))
+                        Text("Add Account")
+                    }
+                    Spacer(minLength: 0)
+                }.segment(height: 58, top: 22, bottom: 4)
             }
-            .background(Anchor(view: accountAnchor))
-            Button(action: chooseVersion) {
-                HStack {
-                    Text(model.target?.title ?? "No installed versions").lineLimit(1)
-                    Spacer()
-                    Image(systemName: "arrowtriangle.right.fill").font(.system(size: 9))
-                }.segment(height: 52, top: 4, bottom: model.target == nil ? 20 : 4)
-            }
+
             if model.busy {
                 VStack(spacing: M3.Space.xs) {
                     M3WavyProgress(value: model.progress)
                     Text(model.status).font(.system(size: 12)).lineLimit(1)
                 }.segment(height: 44, top: 4, bottom: 4)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            if model.target != nil {
-                Button { model.play() } label: { Label(model.busy ? "Downloading" : "Launch Game", systemImage: "play.fill") }
-                    .buttonStyle(M3ButtonStyle(height: 44))
-                    .disabled(model.busy)
+
+            HStack(spacing: 2) {
+                Button(action: chooseVersion) {
+                    Image(systemName: "shippingbox.fill").font(.system(size: 24))
+                        .frame(width: 24).segment(height: 58, top: 4, bottom: 22)
+                }.frame(width: 58).accessibilityLabel("Versions")
+                HStack(spacing: M3.Space.s) {
+                    Button(action: chooseVersion) {
+                        Text(model.target?.title ?? "No installed versions")
+                            .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    Button { model.target == nil ? chooseVersion() : model.play() } label: {
+                        Image(systemName: model.target == nil ? "arrowtriangle.right.fill" : "arrowtriangle.down.fill")
+                            .rotationEffect(.degrees(model.target == nil ? 0 : -90))
+                            .foregroundColor(M3.Color.onPrimary)
+                            .frame(width: 40, height: 40)
+                            .background(Circle().fill(M3.Color.primary))
+                    }
+                    .disabled(model.busy).opacity(model.busy ? 0.5 : 1)
+                    .accessibilityLabel("Launch Game")
+                }.segment(height: 58, top: 4, bottom: 22)
             }
         }
         .buttonStyle(PressStyle())
+        .offset(y: shown ? 0 : 60).opacity(shown ? 1 : 0)
+        .onAppear { withAnimation(M3.Motion.spatialDefault) { shown = true } }
+        .animation(M3.Motion.spatialDefault, value: model.busy)
     }
 }
 
