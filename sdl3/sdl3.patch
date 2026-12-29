@@ -1,5 +1,5 @@
 diff --git a/JavaApp/Makefile b/JavaApp/Makefile
-index 3890800..d42e9a3 100644
+index 3890800..8a723d7 100644
 --- a/JavaApp/Makefile
 +++ b/JavaApp/Makefile
 @@ -5,9 +5,10 @@ SOURCES := $(shell find $(SOURCEDIR) -type f -name '*.java')
@@ -37,7 +37,7 @@ index 3890800..d42e9a3 100644
  	@$(BOOTJDK)/jar -cf $@ -C $(OUTPUTDIR)/lwjgl_lib_3.3.3 .
  $(OUTPUTDIR)/lwjgl-3.4.1.jar: $(CLASSES) check_empty_classes
  	@set -e
-@@ -46,7 +52,17 @@ $(OUTPUTDIR)/lwjgl-3.4.1.jar: $(CLASSES) check_empty_classes
+@@ -46,7 +52,18 @@ $(OUTPUTDIR)/lwjgl-3.4.1.jar: $(CLASSES) check_empty_classes
  	@mkdir -p $(OUTPUTDIR)/lwjgl_lib_3.4.1
  	@cd $(OUTPUTDIR)/lwjgl_lib_3.4.1 && find ../../libs/lwjgl-3.4.1 -name 'lwjgl*.jar' -exec $(BOOTJDK)/jar -xf {} \; && rm -rf META-INF
  	@cp -R $(OUTPUTDIR)/lwjgl/* $(OUTPUTDIR)/lwjgl_lib_3.4.1/
@@ -48,6 +48,7 @@ index 3890800..d42e9a3 100644
 +	@echo "Creating $@"
 +	@mkdir -p $(OUTPUTDIR)/lwjgl_lib_3.4.3
 +	@cd $(OUTPUTDIR)/lwjgl_lib_3.4.3 && find ../../libs/lwjgl-3.4.1 -name 'lwjgl*.jar' -exec $(BOOTJDK)/jar -xf {} \; && $(BOOTJDK)/jar -xf ../../libs/lwjgl-3.4.3/lwjgl-sdl.jar
++	@python3 add_descriptor_ctor.py $(OUTPUTDIR)/lwjgl_lib_3.4.3
 +	@rm -rf $(OUTPUTDIR)/lwjgl_lib_3.4.3/META-INF
 +	@cp -R $(OUTPUTDIR)/lwjgl/. $(OUTPUTDIR)/lwjgl_lib_3.4.3/
 +	@$(BOOTJDK)/jar -cf $@ -C $(OUTPUTDIR)/lwjgl_lib_3.4.3 .
@@ -55,6 +56,74 @@ index 3890800..d42e9a3 100644
  $(OUTPUTDIR)/patchjna_agent.jar: $(CLASSES)
  	@set -e
  	@mv $(basename $@)/com/sun/jna/Platform.class $(basename $@)/com/sun/jna/Platform.class.patch
+diff --git a/JavaApp/add_descriptor_ctor.py b/JavaApp/add_descriptor_ctor.py
+new file mode 100644
+index 0000000..63a26b7
+--- /dev/null
++++ b/JavaApp/add_descriptor_ctor.py
+@@ -0,0 +1,62 @@
++#!/usr/bin/env python3
++"""lwjgl-sdl 3.4.3 calls Callback.Descriptor(Class, Lookup, FFICIF); the 3.4.1 core only has
++(Lookup, FFICIF). Add the 3-argument constructor, which ignores the class and calls the other one."""
++import struct, sys
++path = sys.argv[1] + '/org/lwjgl/system/Callback$Descriptor.class'
++b = open(path, 'rb').read()
++count = struct.unpack_from('>H', b, 8)[0]
++cp, o, i = {}, 10, 1
++while i < count:
++    tag = b[o]
++    if tag == 1:
++        n = struct.unpack_from('>H', b, o + 1)[0]
++        cp[i] = b[o + 3:o + 3 + n].decode('utf-8', 'replace')
++        o += 3 + n
++    else:
++        o += {7: 3, 8: 3, 16: 3, 19: 3, 20: 3, 15: 4, 5: 9, 6: 9}.get(tag, 5)
++        i += tag in (5, 6)
++    i += 1
++cp_end = o
++utf = {v: k for k, v in cp.items()}
++this_class = struct.unpack_from('>H', b, o + 2)[0]
++o += 6
++o += 2 + 2 * struct.unpack_from('>H', b, o)[0]          # interfaces
++def skip_member(o):
++    attrs = struct.unpack_from('>H', b, o + 6)[0]
++    o += 8
++    for _ in range(attrs):
++        o += 6 + struct.unpack_from('>I', b, o + 2)[0]
++    return o
++fields = struct.unpack_from('>H', b, o)[0]
++o += 2
++for _ in range(fields):
++    o = skip_member(o)
++methods_at = o
++methods = struct.unpack_from('>H', b, o)[0]
++o += 2
++for _ in range(methods):
++    o = skip_member(o)
++methods_end = o
++
++extra = []
++def add(entry):
++    extra.append(entry)
++    return count + len(extra) - 1
++def add_utf(s):
++    return add(b'\x01' + struct.pack('>H', len(s)) + s.encode())
++old = '(Ljava/lang/invoke/MethodHandles$Lookup;Lorg/lwjgl/system/libffi/FFICIF;)V'
++new = '(Ljava/lang/Class;Ljava/lang/invoke/MethodHandles$Lookup;Lorg/lwjgl/system/libffi/FFICIF;)V'
++if new in utf:
++    sys.exit(0)
++name_i, code_i, old_i = utf['<init>'], utf['Code'], utf[old]
++new_i = add_utf(new)
++nat = add(struct.pack('>BHH', 12, name_i, old_i))
++ref = add(struct.pack('>BHH', 10, this_class, nat))
++# aload_0; aload_2; aload_3; invokespecial this(lookup, cif); return
++code = b'\x2a\x2c\x2d\xb7' + struct.pack('>H', ref) + b'\xb1'
++body = struct.pack('>HHI', 3, 4, len(code)) + code + struct.pack('>HH', 0, 0)
++method = struct.pack('>HHHHHI', 0x0001, name_i, new_i, 1, code_i, len(body)) + body
++out = (b[:8] + struct.pack('>H', count + len(extra)) + b[10:cp_end] + b''.join(extra)
++       + b[cp_end:methods_at] + struct.pack('>H', methods + 1)
++       + b[methods_at + 2:methods_end] + method + b[methods_end:])
++open(path, 'wb').write(out)
 diff --git a/JavaApp/src/lwjgl/org/lwjgl/sdl/SDL.java b/JavaApp/src/lwjgl/org/lwjgl/sdl/SDL.java
 new file mode 100644
 index 0000000..f12b5c0
