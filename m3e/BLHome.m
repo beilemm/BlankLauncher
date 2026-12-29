@@ -392,73 +392,36 @@ static BOOL BLIsIOSLibrary(NSData *data) {
 - (NSString *)rendererDirectory {
     return [NSString stringWithFormat:@"%s/renderers", getenv("POJAV_HOME") ?: getenv("AME_HOME")];
 }
-// Takes .dylib files, or .jar/.zip archives with natives inside. In an archive the renderer is the
-// library named librender_*, or the only one; otherwise the player picks it. The rest are dependencies.
+// Each file keeps its own name, so libraries that reference each other still resolve.
+// A librender_ link to it is what shows up in the renderer list.
 - (void)importRenderers:(NSArray<NSURL *> *)urls {
-    NSMutableDictionary<NSString *, NSData *> *direct = [NSMutableDictionary new];
-    NSMutableDictionary<NSString *, NSData *> *packed = [NSMutableDictionary new];
-    NSMutableArray<NSString *> *skipped = [NSMutableArray new];
-    for (NSURL *url in urls) {
-        NSString *extension = url.pathExtension.lowercaseString;
-        if ([extension isEqualToString:@"dylib"]) {
-            NSData *data = [NSData dataWithContentsOfURL:url];
-            if (BLIsIOSLibrary(data)) direct[url.lastPathComponent] = data;
-            else [skipped addObject:url.lastPathComponent];
-        } else if ([extension isEqualToString:@"jar"] || [extension isEqualToString:@"zip"]) {
-            UZKArchive *archive = [[UZKArchive alloc] initWithURL:url error:nil];
-            for (NSString *entry in [archive listFilenames:nil]) {
-                if (![entry.pathExtension.lowercaseString isEqualToString:@"dylib"]) continue;
-                NSData *data = [archive extractDataFromFile:entry error:nil];
-                // Only the file name is used, so an entry cannot escape the renderers folder.
-                if (BLIsIOSLibrary(data)) packed[entry.lastPathComponent] = data;
-                else [skipped addObject:entry];
-            }
-        }
-    }
-
     NSFileManager *fm = NSFileManager.defaultManager;
     NSString *dir = [self rendererDirectory];
     [fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
-    NSString *(^prefixed)(NSString *) = ^NSString *(NSString *name) {
-        return [name hasPrefix:@"librender_"] ? name : [@"librender_" stringByAppendingString:name];
-    };
-    void (^save)(NSData *, NSString *) = ^(NSData *data, NSString *name) {
-        // A new file, not an in-place overwrite, so a rebuilt library is read fresh.
+    NSUInteger count = 0;
+    NSMutableArray<NSString *> *skipped = [NSMutableArray new];
+    for (NSURL *url in urls) {
+        NSString *name = url.lastPathComponent;
+        NSData *data = [name.pathExtension.lowercaseString isEqualToString:@"dylib"] ? [NSData dataWithContentsOfURL:url] : nil;
+        if (!data || !BLIsIOSLibrary(data)) {
+            [skipped addObject:name];
+            continue;
+        }
         NSString *target = [dir stringByAppendingPathComponent:name];
         [fm removeItemAtPath:target error:nil];
-        [data writeToFile:target atomically:YES];
-    };
-    for (NSString *name in direct) save(direct[name], prefixed(name));
-
-    BOOL named = NO;
-    for (NSString *name in packed) named = named || [name hasPrefix:@"librender_"];
-    BOOL ask = !named && packed.count > 1;
-    for (NSString *name in packed) save(packed[name], !named && packed.count == 1 ? prefixed(name) : name);
-
-    NSString *summary = [NSString stringWithFormat:@"%lu library file(s) imported.",
-        (unsigned long)(direct.count + packed.count)];
+        if (![data writeToFile:target atomically:YES]) continue;
+        if (![name hasPrefix:@"librender_"]) {
+            NSString *link = [dir stringByAppendingPathComponent:[@"librender_" stringByAppendingString:name]];
+            [fm removeItemAtPath:link error:nil];
+            [fm createSymbolicLinkAtPath:link withDestinationPath:name error:nil];
+        }
+        count++;
+    }
+    NSString *message = [NSString stringWithFormat:@"%lu renderer(s) imported. Pick one in the list.", (unsigned long)count];
     if (skipped.count) {
-        summary = [summary stringByAppendingFormat:@"\n\nSkipped, not iOS arm64:\n%@", [skipped componentsJoinedByString:@"\n"]];
+        message = [message stringByAppendingFormat:@"\n\nSkipped, not an iOS arm64 .dylib:\n%@", [skipped componentsJoinedByString:@"\n"]];
     }
-    if (direct.count + packed.count == 0 && !skipped.count) summary = @"No .dylib found in the selected files.";
-    if (!ask) {
-        showDialog(@"Renderer", summary);
-        return;
-    }
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Which library is the renderer?"
-        message:summary preferredStyle:UIAlertControllerStyleAlert];
-    for (NSString *name in [packed.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
-        [alert addAction:[UIAlertAction actionWithTitle:name style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-            NSString *target = [dir stringByAppendingPathComponent:prefixed(name)];
-            [fm removeItemAtPath:target error:nil];
-            [fm moveItemAtPath:[dir stringByAppendingPathComponent:name] toPath:target error:nil];
-        }]];
-    }
-    [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
-    // Wait for the document picker to finish closing.
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.7 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        [self presentViewController:alert animated:YES completion:nil];
-    });
+    showDialog(@"Renderer", message);
 }
 
 - (void)openClassic:(NSInteger)screen {
