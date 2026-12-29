@@ -115,6 +115,9 @@ final class LauncherModel: ObservableObject {
     }
 
     func play() {
+        let key = backend?.preference("video.renderer") as? String ?? ""
+        UserDefaults.standard.set(target?.title, forKey: "blank.game.version")
+        UserDefaults.standard.set(rendererKeys.firstIndex(of: key).flatMap { $0 < rendererNames.count ? rendererNames[$0] : nil }, forKey: "blank.game.renderer")
         switch target {
         case .profile(let name): backend?.play(profile: name)
         case .version(let id): backend?.play(version: id)
@@ -159,7 +162,7 @@ struct LauncherShell: View {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .id(screen)
-                .transition(.blurPage)
+                .transition(.asymmetric(insertion: .offset(x: 120).combined(with: .opacity), removal: .opacity))
         }
         .safeAreaInset(edge: .top, spacing: 0) { topBar }
         .background {

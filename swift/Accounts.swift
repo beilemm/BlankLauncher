@@ -17,8 +17,9 @@ struct AccountsScreen: View {
         HStack(spacing: M3.Space.m) {
             VStack {
                 SkinView(name: model.backend?.skinName() ?? "MHF_Steve")
-                Button("Add Account") { adding = true }.buttonStyle(M3ButtonStyle(height: 44))
+                Button("Add Account") { withAnimation(M3.Motion.spatialFast) { adding = true } }.buttonStyle(M3ButtonStyle(height: 44))
             }.frame(width: 190)
+            .transition(.move(edge: .leading).combined(with: .opacity))
             ScrollView {
                 VStack(spacing: M3.Space.s) {
                     ForEach(list, id: \.self) { row($0) }
@@ -27,15 +28,12 @@ struct AccountsScreen: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(RoundedRectangle(cornerRadius: M3.Shape.extraLarge).fill(M3.Color.card))
+            .transition(.move(edge: .trailing).combined(with: .opacity))
         }
         .padding(M3.Space.m)
         .onAppear { reload() }
         .onReceive(tick) { _ in reload() }
-        .confirmationDialog("Add Account", isPresented: $adding, titleVisibility: .visible) {
-            Button("Microsoft") { model.backend?.showAccounts(microsoftAnchor) }
-            Button("Ely.by") { name = ""; password = ""; ely = true }
-            Button("Offline") { name = ""; password = ""; offline = true }
-        }
+        .overlay { if adding { addDialog } }
         .background(MicrosoftAnchor(view: microsoftAnchor))
         .alert("Sign in with Ely.by", isPresented: $ely) {
             TextField("Username or email", text: $name).textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -48,6 +46,36 @@ struct AccountsScreen: View {
             Button("Add") { password = ""; add() }
             Button("Cancel", role: .cancel) {}
         }
+    }
+
+    private var addDialog: some View {
+        ZStack {
+            SwiftUI.Color.black.opacity(0.45).ignoresSafeArea().onTapGesture { close() }
+            VStack(spacing: M3.Space.s) {
+                HStack(spacing: M3.Space.s) {
+                    card("Microsoft", "arrow.right.to.line") { model.backend?.showAccounts(microsoftAnchor) }
+                    card("Add Auth (Ely.by)", "arrowtriangle.right.fill") { name = ""; password = ""; ely = true }
+                }
+                HStack(spacing: M3.Space.s) {
+                    card("Offline", "arrow.right.to.line") { name = ""; password = ""; offline = true }
+                    SwiftUI.Color.clear.frame(height: 44)
+                }
+                Button("Close") { close() }.buttonStyle(M3ButtonStyle(height: 36))
+            }
+            .padding(M3.Space.m).frame(width: 360)
+            .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(M3.Color.surfaceContainer))
+            .transition(.scale(scale: 0.85).combined(with: .opacity))
+        }
+    }
+
+    private func close() { withAnimation(M3.Motion.spatialFast) { adding = false } }
+
+    private func card(_ title: String, _ icon: String, _ action: @escaping () -> Void) -> some View {
+        Button { close(); action() } label: {
+            HStack { Text(title).font(.system(size: 13)); Spacer(); Image(systemName: icon).font(.system(size: 12)) }
+                .padding(.horizontal, M3.Space.m).frame(height: 44)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(M3.Color.card))
+        }.buttonStyle(PressStyle())
     }
 
     private func add() {
